@@ -178,12 +178,18 @@ function withTimeout(promise, ms) {
 // Like saves, loads give up after a while, so a hanging connection ends
 // in a clear "couldn't load / couldn't refresh" message instead of
 // waiting forever.
+//
+// Package 5 (issue #53) also reads each item's count columns:
+//   quantity  the latest count (empty = not counted yet, or a tapped item)
+//   unit      the unit for 1, e.g. "gallon"
+//   low_at    the Low line the database uses to work out the status
+//   tracking  "count" (number entry) or "tap" (Out / Low / Good buttons)
 const LOAD_TIMEOUT_MS = 15 * 1000;
 
 async function loadItems() {
   const { data, error, status } = await db
     .from("items")
-    .select("id, name, category, sort_order, status, updated_at, area")
+    .select("id, name, category, sort_order, status, updated_at, area, quantity, unit, low_at, tracking")
     .in("area", [AREA, "shared"])
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true })
@@ -625,27 +631,41 @@ const SAVE_TIMEOUT_MS = 10 * 1000;
 // Saves the status to the database, THEN updates the page.
 // The highlight only moves after the database confirms the save, so
 // the page never shows a status that wasn't saved.
-// Tapping the status that's already selected still saves: the database
-// trigger refreshes updated_at (the "still good" check).
+//
+// Package 5 (issue #53): a tap never changes `items` directly any more.
+// It ADDS one row to the `counts` table (the history): which item, the
+// status tapped, and which list it came from (AREA: "kitchen" or "foh";
+// a Shared item records the list it was tapped on). The database then
+// copies the status and the row's time onto the item (sql/08).
+// Tapping the status that's already selected still saves: it adds
+// another row, whose time becomes the item's new time (the "still
+// good" check).
+//
+// Only tapped items (tracking "tap") should be saved this way. Until
+// counted items get their own number entry (issue #54), they still show
+// these buttons, and the database refuses their tap ("counted item needs
+// a quantity"), so they show "Didn't save, tap again".
 async function saveStatus(li, id, status) {
   // While this save is going, turn this item's buttons off, so a double
   // tap sends only one save. Other items stay tappable.
   setSaving(li, true);
 
   try {
-    // .select().single() asks the database to send back the saved row.
-    // If the update was refused or matched no row, .single() returns an
-    // error instead of silently doing nothing.
+    // .select().single() asks the database to send back the new row
+    // (the status it stored and the time it was saved). If the save was
+    // refused, it returns an error instead of silently doing nothing.
     // .abortSignal() cancels the request if it takes too long.
-    const { data, error } = await db
-      .from("items")
-      .update({ status: status })
-      .eq("id", id)
-      .select("id, status, updated_at")
+    const { data: row, error } = await db
+      .from("counts")
+      .insert({ item_id: id, status: status, area: AREA })
+      .select("status, created_at")
       .single()
       .abortSignal(AbortSignal.timeout(SAVE_TIMEOUT_MS));
 
     if (error) throw error;
+
+    // The item now has this status, and its time is the row's time.
+    const data = { status: row.status, updated_at: row.created_at };
 
     // Saved. Note when, so a Count reload sent before now won't put
     // the old status back (see updateRow).
