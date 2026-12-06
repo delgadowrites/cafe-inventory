@@ -9,6 +9,13 @@
 --   table that disappears as soon as that run ends, so a separate run of
 --   part 2 stops with: relation "starter" does not exist. That error
 --   changes nothing; just run the whole file again, in one go.
+--
+--   If the SQL Editor asks about RLS ("run with or without RLS"), choose
+--   RUN WITHOUT RLS. It asks because part 1 creates a table, but that
+--   table is temporary: only this run can see it, no app user can reach
+--   it, and it's deleted at the commit. `items` and `counts` keep their
+--   RLS. Don't choose "Run and enable RLS": the extra statement it adds
+--   can run after the temporary table is gone and cause an error.
 -- =====================================================================
 --
 -- What this does:
