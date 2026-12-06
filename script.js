@@ -61,6 +61,25 @@ if (areaSettings) {
 }
 
 // ---------------------------------------------------------------------
+// 0b. The cafe's heading font (issue #56)
+// ---------------------------------------------------------------------
+// index.html asks Google Fonts for Josefin Sans. The title, tabs and
+// heading bands switch to it (bold capitals, spaced out) only once the
+// font has actually arrived: this adds the class "heading-font" to the
+// page, and style.css only styles the headings that way under that
+// class. If Google Fonts is blocked or offline, the class never comes
+// and the headings stay exactly as they were. Nothing else depends on
+// it, so a failure here is simply ignored.
+if (document.fonts) {
+  document.fonts
+    .load('700 1em "Josefin Sans"')
+    .then((faces) => {
+      if (faces.length > 0) document.documentElement.classList.add("heading-font");
+    })
+    .catch(() => {});
+}
+
+// ---------------------------------------------------------------------
 // 1. Connect to Supabase
 // ---------------------------------------------------------------------
 // The project URL and the PUBLISHABLE key are safe to put in front-end
