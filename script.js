@@ -1335,12 +1335,24 @@ function renderDashboard(items) {
 
       const ul = document.createElement("ul");
       for (const item of categoryItems) {
-        // Name on the left, "15m ago" on the right.
+        // Name on the left, "15m ago" on the right. A counted item also
+        // says how many are left, on a second line under its name
+        // (issue #55): "3 gallons", or "Not counted yet".
         const li = document.createElement("li");
         li.className = "dashboard-item";
+        const nameBlock = document.createElement("div");
+        nameBlock.className = "dashboard-name";
         const name = document.createElement("span");
         name.textContent = item.name;
-        li.appendChild(name);
+        nameBlock.appendChild(name);
+        const countText = dashboardCountText(item);
+        if (countText) {
+          const count = document.createElement("span");
+          count.className = "dashboard-count";
+          count.textContent = countText;
+          nameBlock.appendChild(count);
+        }
+        li.appendChild(nameBlock);
         li.appendChild(renderUpdated(item.updated_at));
         ul.appendChild(li);
       }
@@ -1353,6 +1365,20 @@ function renderDashboard(items) {
   // Emptying the list above shrank the page and scrolled it up; now
   // that the new list is in, put the scroll back.
   window.scrollTo(0, scrollY);
+}
+
+// The second line of a Dashboard row (issue #55), or null for none:
+//   counted, with a count   "1 quart", "3 gallons", "0 cartons" (same
+//                           unit rule as the Count tab, unitLabel in 5c);
+//                           just the number if the item has no unit
+//   counted, never counted  "Not counted yet"
+//   tapped                  none (name and time only)
+// The Low line (low_at) is never shown.
+function dashboardCountText(item) {
+  if (rowKind(item) !== "count") return null;
+  if (item.quantity === null || item.quantity === undefined) return "Not counted yet";
+  const unit = unitLabel(item.unit, item.quantity);
+  return unit ? `${item.quantity} ${unit}` : String(item.quantity);
 }
 
 // ---------------------------------------------------------------------

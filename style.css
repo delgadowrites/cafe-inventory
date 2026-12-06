@@ -576,6 +576,18 @@ body:has(.refresh-notice:not([hidden])) {
   border-bottom: 1px solid #666;
 }
 
+/* A counted item's second line under its name (issue #55): "3 gallons"
+   or "Not counted yet". A bit smaller, same black, no extra color. The
+   time stays lined up with the name (the row lines up on the first
+   line's baseline). */
+.dashboard-name {
+  min-width: 0;
+}
+.dashboard-count {
+  display: block;
+  font-size: 18px;
+}
+
 /* "None" under an empty status. */
 .none {
   margin: 10px 0;
