@@ -61,6 +61,25 @@ if (areaSettings) {
 }
 
 // ---------------------------------------------------------------------
+// 0b. The cafe's heading font (issue #56)
+// ---------------------------------------------------------------------
+// index.html asks Google Fonts for Josefin Sans. The title, tabs and
+// heading bands switch to it (bold capitals, spaced out) only once the
+// font has actually arrived: this adds the class "heading-font" to the
+// page, and style.css only styles the headings that way under that
+// class. If Google Fonts is blocked or offline, the class never comes
+// and the headings stay exactly as they were. Nothing else depends on
+// it, so a failure here is simply ignored.
+if (document.fonts) {
+  document.fonts
+    .load('700 1em "Josefin Sans"')
+    .then((faces) => {
+      if (faces.length > 0) document.documentElement.classList.add("heading-font");
+    })
+    .catch(() => {});
+}
+
+// ---------------------------------------------------------------------
 // 1. Connect to Supabase
 // ---------------------------------------------------------------------
 // The project URL and the PUBLISHABLE key are safe to put in front-end
@@ -178,12 +197,18 @@ function withTimeout(promise, ms) {
 // Like saves, loads give up after a while, so a hanging connection ends
 // in a clear "couldn't load / couldn't refresh" message instead of
 // waiting forever.
+//
+// Package 5 (issue #53) also reads each item's count columns:
+//   quantity  the latest count (empty = not counted yet, or a tapped item)
+//   unit      the unit for 1, e.g. "gallon"
+//   low_at    the Low line the database uses to work out the status
+//   tracking  "count" (number entry) or "tap" (Out / Low / Good buttons)
 const LOAD_TIMEOUT_MS = 15 * 1000;
 
 async function loadItems() {
   const { data, error, status } = await db
     .from("items")
-    .select("id, name, category, sort_order, status, updated_at, area")
+    .select("id, name, category, sort_order, status, updated_at, area, quantity, unit, low_at, tracking")
     .in("area", [AREA, "shared"])
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true })
@@ -383,6 +408,13 @@ function renderList(items, loadStartedAt) {
     for (const item of categoryItems) {
       const id = String(item.id);
       let li = oldRows.get(id);
+      // An item switched between counted and tapped (Carlos changed its
+      // `tracking`) needs the other kind of row: build a new one, unless
+      // the old row is busy (saving, "Didn't save", or an unsaved number),
+      // which a later reload then switches.
+      if (li && li.dataset.tracking !== rowKind(item) && !rowIsBusy(li)) {
+        li = null;
+      }
       if (li) {
         updateRow(li, item, loadStartedAt); // already on screen: refresh it
       } else {
@@ -393,7 +425,7 @@ function renderList(items, loadStartedAt) {
     }
     ul.hidden = !expanded;
     section.appendChild(ul);
-    updateCategorySummary(section); // "Dairy (6) · 1 Out · 2 Low"
+    updateCategorySummary(section); // "Dairy (6)", plus "· 1 didn't save"
     sections.push(section);
   }
 
@@ -464,30 +496,25 @@ function toggleSection(button) {
 }
 
 // Sets a Count heading's text from the items in its section:
-// "Dairy (6)", plus " · 1 Out" and " · 2 Low" only when there are any.
-// Counts use each item's SAVED status (itemsById), so a save in
-// progress or a "Didn't save" tap never changes them; they always match
-// the highlighted buttons. Shown the same whether collapsed or not, so a
-// collapsed category can't hide a problem.
+// "Dairy (6)", the number of items in it.
+// Package 5 (issue #54): the " · 1 Out · 2 Low" counts are gone. Counted
+// rows show no status on the Count tab (the Dashboard shows it), so
+// those counts would point at nothing on screen.
 //
-// Issue #32: it also flags rows showing "Didn't save, tap again", e.g.
-// "Dairy (6) · 1 Out · 1 didn't save", so a failed save can't hide in a
-// collapsed category. The flag is its own <span> (styled to stand out),
-// and it's part of the button's text, so screen readers read it too.
+// Issue #32: it flags rows showing "Didn't save, tap again" (counted and
+// tapped rows alike), e.g. "Dairy (6) · 1 didn't save", so a failed save
+// can't hide in a collapsed category. Shown the same whether collapsed
+// or not. The flag is its own <span> (styled to stand out), and it's
+// part of the button's text, so screen readers read it too.
 // It's recounted whenever a "Didn't save" message appears or goes away
 // (see showSaveError) and on every reload.
 function updateCategorySummary(section) {
-  const counts = { out: 0, low: 0, good: 0 };
   let failed = 0;
   const rows = section.querySelectorAll("li.item");
   for (const li of rows) {
-    const status = itemsById.get(li.dataset.id)?.status;
-    if (status in counts) counts[status]++;
     if (!li.querySelector(".save-error").hidden) failed++;
   }
-  let text = `${section.dataset.category} (${rows.length})`;
-  if (counts.out > 0) text += ` · ${counts.out} Out`; // · = middle dot
-  if (counts.low > 0) text += ` · ${counts.low} Low`;
+  const text = `${section.dataset.category} (${rows.length})`;
 
   const label = section.querySelector(".toggle-label");
   label.textContent = text;
@@ -509,27 +536,56 @@ function resetCountSections() {
   }
 }
 
-// Refreshes one existing row with the status, time and name from a
-// reload, unless that would undo something on screen:
+// Refreshes one existing row with the status (or count), time and name
+// from a reload, unless that would undo something on screen:
 //   * a save is in progress on it (its buttons are off), or
 //   * it shows "Didn't save, tap again" (the cook still needs to see that), or
+//   * it's a counted row with a number that isn't saved yet (issue #54:
+//     the cook is in the middle of counting it), or
 //   * a save on it was confirmed AFTER this reload was sent, so the
 //     reload may carry the status from before that save.
 // In those cases the row is left exactly as it is.
 function updateRow(li, item, loadStartedAt) {
   const id = li.dataset.id;
-  const saving = li.getAttribute("aria-busy") === "true";
-  const errorShowing = !li.querySelector(".save-error").hidden;
   const savedSinceLoadStarted = (lastSaveFinished.get(id) ?? -Infinity) > loadStartedAt;
-  if (saving || errorShowing || savedSinceLoadStarted) return;
+  if (rowIsBusy(li) || savedSinceLoadStarted) return;
 
   itemsById.set(id, item);
   li.querySelector(".item-name").textContent = item.name;
-  showStatus(li, item.status);
   setUpdated(li.querySelector(".updated"), item.updated_at);
+  if (li.dataset.tracking === "count") {
+    setCountLabels(li, item.name);
+    li.querySelector(".count-input").value = item.quantity ?? "";
+    li.dataset.needNumber = "false";
+    refreshCountRow(li);
+  } else {
+    showStatus(li, item.status);
+  }
 }
 
-// Builds one item row: the name and last-updated time, then the
+// True while a row has something on it that a reload must not undo: a
+// save in progress, a "Didn't save, tap again" message, or (counted
+// rows) a number that isn't saved yet.
+function rowIsBusy(li) {
+  const saving = li.getAttribute("aria-busy") === "true";
+  const errorShowing = !li.querySelector(".save-error").hidden;
+  const unsavedNumber = li.dataset.tracking === "count" && countIsChanged(li);
+  return saving || errorShowing || unsavedNumber;
+}
+
+// Which kind of row an item gets: "count" (number entry and ✓ Save) or
+// "tap" (Out / Low / Good buttons). Anything but "count" is a tap row,
+// so a missing value can never hide the buttons.
+function rowKind(item) {
+  return item.tracking === "count" ? "count" : "tap";
+}
+
+// Builds one item row, of the kind the item needs (issue #54).
+function renderItem(item) {
+  return rowKind(item) === "count" ? renderCountItem(item) : renderTapItem(item);
+}
+
+// Builds one TAPPED item row: the name and last-updated time, then the
 // Out / Low / Good buttons.
 //   <li class="item" data-id="12">
 //     <div class="item-head">
@@ -540,10 +596,11 @@ function updateRow(li, item, loadStartedAt) {
 //       <button data-status="out" aria-pressed="false">Out</button> ...
 //     </div>
 //     <p class="save-error" hidden>Didn't save, tap again</p>
-function renderItem(item) {
+function renderTapItem(item) {
   const li = document.createElement("li");
   li.className = "item";
   li.dataset.id = item.id; // tells the click handler which item was tapped
+  li.dataset.tracking = "tap";
 
   // Top line: name on the left, "15m ago" on the right.
   const head = document.createElement("div");
@@ -592,6 +649,250 @@ function showStatus(li, status) {
 }
 
 // ---------------------------------------------------------------------
+// 5c. Counted items: number entry and ✓ Save (issue #54)
+// ---------------------------------------------------------------------
+// A counted item (tracking "count") is saved as a NUMBER, not a status.
+// The database works out Out / Low / Good from the number, so the Count
+// tab shows no status on these rows (the Dashboard does).
+//
+//   <li class="item count-item" data-id="12" data-tracking="count">
+//     <div class="item-head">
+//       <span class="item-name">Whole Milk</span>
+//       <span class="updated count-time">2h ago</span>   (centered above ✓ Save)
+//     </div>
+//     <div class="count-controls">
+//       <div class="stepper">                              (one joined block)
+//         <button class="step-down">−</button>
+//         <input class="count-input" type="number" placeholder="?">
+//         <button class="step-up">+</button>
+//       </div>
+//       <span class="count-unit">gallons</span>
+//       <button class="count-save">✓ Save</button>
+//     </div>
+//     <p class="count-message">Not saved yet: tap ✓ Save</p>  (only when needed)
+//     <p class="save-error" hidden>Didn't save, tap again</p>
+//
+// Nothing is saved until ✓ Save. The number box starts at the last saved
+// count (empty with "?" if the item was never counted). Whether the row
+// has an unsaved number is worked out from the box itself: its number
+// differs from the saved count (see countIsChanged).
+
+// The unit for a number: the unit as stored for 1 ("1 gallon"),
+// otherwise the plural ("0 gallons", "3 gallons"; also when there's no
+// number yet). An empty unit shows nothing. Plural rule: add "es" after
+// s, x, ch or sh ("boxes", "pouches"), otherwise "s" ("clamshells").
+// The Dashboard uses this too (issue #55).
+function unitLabel(unit, quantity) {
+  if (!unit) return "";
+  if (quantity === 1) return unit;
+  return /(s|x|ch|sh)$/i.test(unit) ? `${unit}es` : `${unit}s`;
+}
+
+// Reads the number box as a whole number of 0 or more, or null when it's
+// empty. Decimals are dropped (2.7 -> 2) and negatives become 0, so only
+// whole counts are ever saved.
+function readCount(input) {
+  if (input.value.trim() === "") return null;
+  const n = Number(input.value);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.floor(n));
+}
+
+// Puts the cleaned-up number back in the box (2.7 -> 2, -3 -> 0), so the
+// box always shows what ✓ Save would save.
+function tidyCount(input) {
+  const n = readCount(input);
+  input.value = n === null ? "" : String(n);
+  return n;
+}
+
+// The item's last SAVED count (null = never counted).
+function savedCount(li) {
+  return itemsById.get(li.dataset.id)?.quantity ?? null;
+}
+
+// True when the number in the box isn't the saved count: changed, not
+// saved yet. (An empty box on a never-counted item is not a change.)
+function countIsChanged(li) {
+  return readCount(li.querySelector(".count-input")) !== savedCount(li);
+}
+
+// Builds one COUNTED item row (see the outline above).
+function renderCountItem(item) {
+  const li = document.createElement("li");
+  li.className = "item count-item";
+  li.dataset.id = item.id;
+  li.dataset.tracking = "count";
+  li.dataset.needNumber = "false"; // true after ✓ Save on an empty box
+
+  const head = document.createElement("div");
+  head.className = "item-head";
+  const name = document.createElement("span");
+  name.className = "item-name";
+  name.textContent = item.name;
+  const time = renderUpdated(item.updated_at);
+  time.classList.add("count-time");
+  head.append(name, time);
+
+  // The joined stepper: − │ number │ +
+  const stepper = document.createElement("div");
+  stepper.className = "stepper";
+  const down = document.createElement("button");
+  down.type = "button";
+  down.className = "step-down";
+  down.textContent = "−"; // minus sign
+  const input = document.createElement("input");
+  input.className = "count-input";
+  input.type = "number";
+  input.inputMode = "numeric"; // number keypad on phones
+  input.min = "0";
+  input.step = "1";
+  input.placeholder = "?";
+  input.value = item.quantity ?? "";
+  const up = document.createElement("button");
+  up.type = "button";
+  up.className = "step-up";
+  up.textContent = "+";
+  stepper.append(down, input, up);
+
+  const unit = document.createElement("span");
+  unit.className = "count-unit";
+
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "count-save";
+  save.textContent = "✓ Save";
+
+  const controls = document.createElement("div");
+  controls.className = "count-controls";
+  controls.append(stepper, unit, save);
+
+  // The message line: "Not saved yet...", "Not counted yet", "Enter a
+  // number first". aria-live makes screen readers read changes to it.
+  const message = document.createElement("p");
+  message.className = "count-message";
+  message.setAttribute("aria-live", "polite");
+
+  // Same as on tapped rows: hidden until a save fails.
+  const error = document.createElement("p");
+  error.className = "save-error";
+  error.setAttribute("role", "alert");
+  error.textContent = "Didn't save, tap again";
+  error.hidden = true;
+
+  li.append(head, controls, message, error);
+  setCountLabels(li, item.name);
+  refreshCountRow(li);
+  return li;
+}
+
+// Screen-reader names for the stepper ("Whole Milk count", "One less
+// Whole Milk", ...). Set again when a reload brings a new name.
+function setCountLabels(li, name) {
+  li.querySelector(".count-input").setAttribute("aria-label", `${name} count`);
+  li.querySelector(".step-down").setAttribute("aria-label", `One less ${name}`);
+  li.querySelector(".step-up").setAttribute("aria-label", `One more ${name}`);
+}
+
+// Brings a counted row's look in line with its state:
+//   unit       from the number in the box (or plural with no number)
+//   changed    dashed stepper border, solid black ✓ Save, "Not saved yet"
+//   no number  "Enter a number first" after ✓ Save on an empty box
+//   never counted (and nothing typed)  "Not counted yet" in grey
+// While saving, or while "Didn't save, tap again" shows, the message
+// line steps aside. (The "Saving…" button text is set by setSaving.)
+function refreshCountRow(li) {
+  const input = li.querySelector(".count-input");
+  const n = readCount(input);
+  const changed = countIsChanged(li);
+  const item = itemsById.get(li.dataset.id);
+
+  li.querySelector(".count-unit").textContent = unitLabel(item?.unit, n);
+  li.classList.toggle("is-changed", changed);
+
+  const message = li.querySelector(".count-message");
+  const errorShowing = !li.querySelector(".save-error").hidden;
+  const saving = li.getAttribute("aria-busy") === "true";
+  let text = "";
+  let quiet = false; // grey instead of black
+  if (errorShowing || saving) {
+    text = ""; // "Didn't save" or "Saving…" already says it
+  } else if (li.dataset.needNumber === "true") {
+    text = "Enter a number first";
+  } else if (changed) {
+    text = "Not saved yet: tap ✓ Save";
+  } else if (savedCount(li) === null) {
+    text = "Not counted yet";
+    quiet = true;
+  }
+  message.textContent = text;
+  message.hidden = text === "";
+  message.classList.toggle("is-quiet", quiet);
+}
+
+// One step down or up. − stops at 0; from "?" both − and + start at 0
+// (+ then goes on to 1, 2, ...).
+function stepCount(li, change) {
+  const input = li.querySelector(".count-input");
+  const n = readCount(input);
+  const next = n === null ? 0 : Math.max(0, n + change);
+  input.value = String(next);
+  li.dataset.needNumber = "false";
+  refreshCountRow(li);
+}
+
+// Saves the number in the box, THEN updates the page (like saveStatus):
+// adds one row to `counts` (item, number, this list's area). The
+// database works out the status from the number and sends back the
+// row: the number, the status and the time it was saved.
+// ✓ Save on an unchanged number still saves: a new row and a fresh time
+// (the "checked, still 3" tap).
+// If it fails, the unsaved number stays in the box, so ✓ Save again
+// retries it.
+async function saveCount(li, id) {
+  const quantity = tidyCount(li.querySelector(".count-input"));
+  if (quantity === null) {
+    li.dataset.needNumber = "true";
+    refreshCountRow(li);
+    return;
+  }
+  li.dataset.needNumber = "false";
+  setSaving(li, true);
+
+  try {
+    const { data: row, error } = await db
+      .from("counts")
+      .insert({ item_id: id, quantity: quantity, area: AREA })
+      .select("quantity, status, created_at")
+      .single()
+      .abortSignal(AbortSignal.timeout(SAVE_TIMEOUT_MS));
+
+    if (error) throw error;
+
+    const data = { quantity: row.quantity, status: row.status, updated_at: row.created_at };
+    lastSaveFinished.set(id, performance.now());
+    showSaveError(li, false);
+
+    // Only show this result if it's at least as new as what's shown.
+    const shown = itemsById.get(id);
+    if (shown && new Date(data.updated_at) < new Date(shown.updated_at)) {
+      return;
+    }
+
+    // Stored with the status (the Dashboard and the heading's
+    // "didn't save" flag read itemsById), but no status is shown here.
+    itemsById.set(id, { ...shown, ...data });
+    li.querySelector(".count-input").value = String(data.quantity);
+    setUpdated(li.querySelector(".updated"), data.updated_at);
+  } catch (err) {
+    console.error(`Could not save count ${quantity} for item ${id}:`, err);
+    showSaveError(li, true);
+  } finally {
+    setSaving(li, false);
+  }
+}
+
+// ---------------------------------------------------------------------
 // 6. Save a status when a button is tapped
 // ---------------------------------------------------------------------
 // One click listener on the whole list (instead of one per button).
@@ -610,11 +911,41 @@ listEl.addEventListener("click", (event) => {
     return;
   }
 
+  // A counted row (issue #54): −, + or ✓ Save.
+  const countButton = event.target.closest(".step-down, .step-up, .count-save");
+  if (countButton) {
+    const li = countButton.closest(".item");
+    if (countButton.classList.contains("count-save")) {
+      saveCount(li, li.dataset.id);
+    } else {
+      stepCount(li, countButton.classList.contains("step-up") ? 1 : -1);
+    }
+    return;
+  }
+
   const button = event.target.closest(".status-button");
   if (!button) return; // the tap wasn't on a status button
 
   const li = button.closest(".item");
   saveStatus(li, li.dataset.id, button.dataset.status);
+});
+
+// Typing in a counted row's number box (issue #54): show the changed
+// look while typing; when the box is left (or Enter/Done is pressed),
+// tidy the number (2.7 -> 2, -3 -> 0).
+listEl.addEventListener("input", (event) => {
+  const input = event.target.closest(".count-input");
+  if (!input) return;
+  const li = input.closest(".item");
+  li.dataset.needNumber = "false";
+  refreshCountRow(li);
+});
+
+listEl.addEventListener("change", (event) => {
+  const input = event.target.closest(".count-input");
+  if (!input) return;
+  tidyCount(input);
+  refreshCountRow(input.closest(".item"));
 });
 
 // How long to wait for a save before giving up. Kitchen wifi can hang
@@ -625,27 +956,39 @@ const SAVE_TIMEOUT_MS = 10 * 1000;
 // Saves the status to the database, THEN updates the page.
 // The highlight only moves after the database confirms the save, so
 // the page never shows a status that wasn't saved.
-// Tapping the status that's already selected still saves: the database
-// trigger refreshes updated_at (the "still good" check).
+//
+// Package 5 (issue #53): a tap never changes `items` directly any more.
+// It ADDS one row to the `counts` table (the history): which item, the
+// status tapped, and which list it came from (AREA: "kitchen" or "foh";
+// a Shared item records the list it was tapped on). The database then
+// copies the status and the row's time onto the item (sql/08).
+// Tapping the status that's already selected still saves: it adds
+// another row, whose time becomes the item's new time (the "still
+// good" check).
+//
+// Only tapped items (tracking "tap") have these buttons. Counted items
+// are saved by saveCount (section 5c).
 async function saveStatus(li, id, status) {
   // While this save is going, turn this item's buttons off, so a double
   // tap sends only one save. Other items stay tappable.
   setSaving(li, true);
 
   try {
-    // .select().single() asks the database to send back the saved row.
-    // If the update was refused or matched no row, .single() returns an
-    // error instead of silently doing nothing.
+    // .select().single() asks the database to send back the new row
+    // (the status it stored and the time it was saved). If the save was
+    // refused, it returns an error instead of silently doing nothing.
     // .abortSignal() cancels the request if it takes too long.
-    const { data, error } = await db
-      .from("items")
-      .update({ status: status })
-      .eq("id", id)
-      .select("id, status, updated_at")
+    const { data: row, error } = await db
+      .from("counts")
+      .insert({ item_id: id, status: status, area: AREA })
+      .select("status, created_at")
       .single()
       .abortSignal(AbortSignal.timeout(SAVE_TIMEOUT_MS));
 
     if (error) throw error;
+
+    // The item now has this status, and its time is the row's time.
+    const data = { status: row.status, updated_at: row.created_at };
 
     // Saved. Note when, so a Count reload sent before now won't put
     // the old status back (see updateRow).
@@ -665,10 +1008,6 @@ async function saveStatus(li, id, status) {
     showStatus(li, data.status);
     // Show the new saved time ("just now") from the database's answer.
     setUpdated(li.querySelector(".updated"), data.updated_at);
-    // Update the category heading's Out / Low counts (issue #26).
-    // (No section if a reload removed this item meanwhile.)
-    const section = li.closest(".category");
-    if (section) updateCategorySummary(section);
   } catch (err) {
     // Offline, timed out, or refused. Nothing else changes: the old
     // status stays highlighted and the old time stays. The message tells
@@ -681,14 +1020,19 @@ async function saveStatus(li, id, status) {
   }
 }
 
-// Turns one item's buttons off (while saving) or back on.
-// aria-busy tells screen readers the item is updating; the CSS also
-// fades the buttons a little while they're off.
+// Turns one item's buttons (and, on a counted row, its number box) off
+// while saving, or back on. A counted row's ✓ Save reads "Saving…"
+// meanwhile. aria-busy tells screen readers the item is updating; the
+// CSS also fades the controls a little while they're off.
 function setSaving(li, saving) {
-  for (const button of li.querySelectorAll(".status-button")) {
-    button.disabled = saving;
+  for (const control of li.querySelectorAll("button, input")) {
+    control.disabled = saving;
   }
   li.setAttribute("aria-busy", String(saving));
+  if (li.dataset.tracking === "count") {
+    li.querySelector(".count-save").textContent = saving ? "Saving…" : "✓ Save";
+    refreshCountRow(li);
+  }
 }
 
 // Shows or hides the "Didn't save, tap again" message on one item.
@@ -697,6 +1041,7 @@ function setSaving(li, saving) {
 // (No section if a reload removed this item meanwhile.)
 function showSaveError(li, show) {
   li.querySelector(".save-error").hidden = !show;
+  if (li.dataset.tracking === "count") refreshCountRow(li);
   const section = li.closest(".category");
   if (section) updateCategorySummary(section);
 }
@@ -1009,12 +1354,24 @@ function renderDashboard(items) {
 
       const ul = document.createElement("ul");
       for (const item of categoryItems) {
-        // Name on the left, "15m ago" on the right.
+        // Name on the left, "15m ago" on the right. A counted item also
+        // says how many are left, on a second line under its name
+        // (issue #55): "3 gallons", or "Not counted yet".
         const li = document.createElement("li");
         li.className = "dashboard-item";
+        const nameBlock = document.createElement("div");
+        nameBlock.className = "dashboard-name";
         const name = document.createElement("span");
         name.textContent = item.name;
-        li.appendChild(name);
+        nameBlock.appendChild(name);
+        const countText = dashboardCountText(item);
+        if (countText) {
+          const count = document.createElement("span");
+          count.className = "dashboard-count";
+          count.textContent = countText;
+          nameBlock.appendChild(count);
+        }
+        li.appendChild(nameBlock);
         li.appendChild(renderUpdated(item.updated_at));
         ul.appendChild(li);
       }
@@ -1027,6 +1384,20 @@ function renderDashboard(items) {
   // Emptying the list above shrank the page and scrolled it up; now
   // that the new list is in, put the scroll back.
   window.scrollTo(0, scrollY);
+}
+
+// The second line of a Dashboard row (issue #55), or null for none:
+//   counted, with a count   "1 quart", "3 gallons", "0 cartons" (same
+//                           unit rule as the Count tab, unitLabel in 5c);
+//                           just the number if the item has no unit
+//   counted, never counted  "Not counted yet"
+//   tapped                  none (name and time only)
+// The Low line (low_at) is never shown.
+function dashboardCountText(item) {
+  if (rowKind(item) !== "count") return null;
+  if (item.quantity === null || item.quantity === undefined) return "Not counted yet";
+  const unit = unitLabel(item.unit, item.quantity);
+  return unit ? `${item.quantity} ${unit}` : String(item.quantity);
 }
 
 // ---------------------------------------------------------------------

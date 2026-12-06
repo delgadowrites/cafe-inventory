@@ -54,6 +54,55 @@ h1 {
   margin: 16px 0 12px;
 }
 
+/* ---------- The cafe's heading font (issue #56) ---------- */
+/* Josefin Sans, bold, in spaced capitals, for the page title, the Count /
+   Dashboard tabs, the Count category bands and the Dashboard Out / Low /
+   Good bands. Everything else keeps the system font.
+   Only under .heading-font, which script.js (section 0b) adds once the
+   font has loaded: if Google Fonts is blocked, none of this applies and
+   the headings look exactly as before. */
+.heading-font h1,
+.heading-font .tab,
+.heading-font .category h2,
+.heading-font .status-section h2 {
+  font-family: "Josefin Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+/* The bands are spaced a little wider. */
+.heading-font .category h2,
+.heading-font .status-section h2 {
+  letter-spacing: 0.16em;
+}
+
+/* Each band's text is a button (issue #26), and browsers reset capitals
+   and spacing on buttons: take them from the band. */
+.heading-font .category .section-toggle,
+.heading-font .status-section .section-toggle {
+  text-transform: inherit;
+  letter-spacing: inherit;
+}
+
+/* Josefin sits a little high in its box: a few px more on top (and less
+   below) centers it in the tabs and bands, keeping the same height. */
+.heading-font .tab {
+  padding-top: 3px;
+}
+.heading-font .section-toggle {
+  padding-top: 13px;
+  padding-bottom: 7px;
+}
+
+/* The "1 didn't save" flag in a band is a message, not a heading: it
+   keeps the system font, normal letters and spacing. */
+.heading-font .toggle-flag {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
 /* Keep everything a readable width on bigger screens; full width on phones. */
 .tabs,
 main {
@@ -267,6 +316,166 @@ button:focus-visible {
   cursor: wait;
 }
 
+/* ---------- Counted items: stepper and ✓ Save (issue #54) ---------- */
+/* Black and white only (red only for "Didn't save"). No status color on
+   these rows: the Dashboard shows the status. */
+
+/* The time sits in a box exactly as wide as ✓ Save, centered, so it
+   lines up above the button. */
+.count-time {
+  width: 96px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Stepper, unit, ✓ Save on one line. The unit takes the space left over:
+   about 78px on a 390px phone, enough for the longest unit
+   ("clamshells"). Narrower phones: see the end of this section. */
+.count-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* One joined block: − │ number │ +, all 56px tall, 3px black frame. */
+.stepper {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  height: 56px;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* 48px wide, 56px tall: at least the 48px tap target. */
+.step-down,
+.step-up {
+  width: 48px;
+  padding: 0;
+  font-size: 30px;
+  line-height: 1;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+}
+.step-down { border-right: 3px solid var(--ink); }
+.step-up { border-left: 3px solid var(--ink); }
+
+.step-down:active,
+.step-up:active {
+  background: #e6e6e6;
+}
+
+/* The number: big bold digits, centered. "?" when never counted. */
+.count-input {
+  width: 56px;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 26px;
+  font-weight: bold;
+  text-align: center;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+  border-radius: 0;
+  -moz-appearance: textfield; /* no up/down arrows (Firefox) */
+  appearance: textfield;
+}
+/* No up/down arrows (Safari, Chrome): the − and + buttons do that. */
+.count-input::-webkit-outer-spin-button,
+.count-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.count-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Focus rings inside the stepper are drawn inside each part (the frame
+   clips anything outside). */
+.count-input:focus-visible,
+.step-down:focus-visible,
+.step-up:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: -4px;
+}
+
+/* break-word is only a last resort (a unit longer than any used today):
+   it can never push the row off the side of the screen. */
+.count-unit {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.2;
+  overflow-wrap: break-word;
+}
+
+/* ✓ Save: fixed 96px wide, white with a black frame when saved. */
+.count-save {
+  flex-shrink: 0;
+  width: 96px;
+  height: 56px;
+  padding: 0 4px;
+  font-size: 18px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+}
+.count-save:active {
+  background: #e6e6e6;
+}
+
+/* Changed, not saved: dashed stepper frame, ✓ Save solid black. */
+.count-item.is-changed .stepper {
+  border-style: dashed;
+}
+.count-item.is-changed .count-save {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+/* Saving: everything off and a little faded; ✓ Save reads "Saving…". */
+.count-item button:disabled,
+.count-input:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+/* "Not saved yet: tap ✓ Save", "Enter a number first": bold black.
+   "Not counted yet": grey (--muted, ~12:1 on white). */
+.count-message {
+  margin: 8px 0 0;
+  font-size: 17px;
+  font-weight: bold;
+}
+.count-message.is-quiet {
+  color: var(--muted);
+}
+
+/* Phones narrower than 375px (e.g. 360px Androids): win back room for
+   the unit, so "clamshells" still fits on one line. The − and + buttons
+   and ✓ Save keep their size; the number box, the gaps, the row's side
+   padding and the unit's text get a little smaller. */
+@media (max-width: 374px) {
+  .count-item {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .count-controls {
+    gap: 4px;
+  }
+  .count-input {
+    width: 46px;
+  }
+  .count-unit {
+    font-size: 14px;
+  }
+}
+
 /* "Didn't save, tap again": white on solid red, bold, impossible to miss. */
 .save-error {
   margin: 10px 0 0;
@@ -414,6 +623,18 @@ body:has(.refresh-notice:not([hidden])) {
   gap: 12px;
   padding: 10px 0;
   border-bottom: 1px solid #666;
+}
+
+/* A counted item's second line under its name (issue #55): "3 gallons"
+   or "Not counted yet". A bit smaller, same black, no extra color. The
+   time stays lined up with the name (the row lines up on the first
+   line's baseline). */
+.dashboard-name {
+  min-width: 0;
+}
+.dashboard-count {
+  display: block;
+  font-size: 18px;
 }
 
 /* "None" under an empty status. */
