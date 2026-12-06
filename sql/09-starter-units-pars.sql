@@ -3,6 +3,12 @@
 -- Run once in the Supabase SQL Editor for the LIVE "cafe-inventory"
 -- project, AFTER 08-quantities.sql (and 08-check.sql all PASS), and
 -- BEFORE the Package 5 code goes live.
+--
+--   !!!  RUN THE WHOLE FILE IN ONE GO: nothing highlighted, one Run.  !!!
+--   Don't run it part by part. Part 1 puts the data in a temporary
+--   table that disappears as soon as that run ends, so a separate run of
+--   part 2 stops with: relation "starter" does not exist. That error
+--   changes nothing; just run the whole file again, in one go.
 -- =====================================================================
 --
 -- What this does:
