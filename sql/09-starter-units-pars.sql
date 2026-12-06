@@ -3,6 +3,19 @@
 -- Run once in the Supabase SQL Editor for the LIVE "cafe-inventory"
 -- project, AFTER 08-quantities.sql (and 08-check.sql all PASS), and
 -- BEFORE the Package 5 code goes live.
+--
+--   !!!  RUN THE WHOLE FILE IN ONE GO: nothing highlighted, one Run.  !!!
+--   Don't run it part by part. Part 1 puts the data in a temporary
+--   table that disappears as soon as that run ends, so a separate run of
+--   part 2 stops with: relation "starter" does not exist. That error
+--   changes nothing; just run the whole file again, in one go.
+--
+--   If the SQL Editor asks about RLS ("run with or without RLS"), choose
+--   RUN WITHOUT RLS. It asks because part 1 creates a table, but that
+--   table is temporary: only this run can see it, no app user can reach
+--   it, and it's deleted at the commit. `items` and `counts` keep their
+--   RLS. Don't choose "Run and enable RLS": the extra statement it adds
+--   can run after the temporary table is gone and cause an error.
 -- =====================================================================
 --
 -- What this does:
