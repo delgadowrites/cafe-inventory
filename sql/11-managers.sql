@@ -147,7 +147,9 @@ from pg_policies
 where schemaname = 'public' and tablename = 'managers';
 
 -- The function: expect false here (nobody is signed in in the SQL
--- Editor), and execute rights for authenticated only (plus the owner).
+-- Editor), and execute rights for authenticated, the owner (postgres)
+-- and service_role (Supabase's server-key role, which the app never
+-- uses). No anon.
 select public.is_manager() as is_manager_in_sql_editor;
 select grantee, privilege_type
 from information_schema.routine_privileges

@@ -22,8 +22,9 @@
 --
 -- Staff phones notice nothing: they never use any of this.
 --
--- Running it twice: the second run stops at "policy ... does not exist",
--- and because the whole file is one transaction, nothing changes.
+-- Running it twice: the second run stops at "relation public.managers
+-- does not exist", and because the whole file is one transaction,
+-- nothing changes.
 
 begin;
 
