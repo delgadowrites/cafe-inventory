@@ -852,3 +852,157 @@ body:has(.refresh-notice:not([hidden])) {
 .manage-footer {
   margin-top: 32px;
 }
+
+/* ---------- The item form: Add item / Edit item (issue #73) ---------- */
+
+/* The form's outer fieldset only exists to switch every field off while
+   saving; it draws nothing. */
+.plain-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Groups of choices (List, Counted or tapped): a bold title like the
+   other labels, then big buttons side by side. */
+.choice-group {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.choice-group legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: bold;
+}
+.choices {
+  display: grid;
+  gap: 8px;
+}
+.choices-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.choices-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* Each choice is a real radio button, hidden, with its label drawn as a
+   big button: white with a black frame, solid black when chosen (so it
+   doesn't rely on color). */
+.field label.choice {
+  position: relative;
+  display: block;
+  margin: 0;
+  font-weight: bold;
+}
+.field .choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  height: 100%;
+  padding: 6px 4px;
+  text-align: center;
+  line-height: 1.15;
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.choice input:checked + span {
+  color: var(--paper);
+  background: var(--ink);
+}
+.choice input:focus-visible + span {
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+.choice input:disabled + span {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* The Category dropdown: the same big box as the text fields. */
+.field select {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+}
+.field select:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The new-category box, under the dropdown. */
+.sub-field {
+  margin-top: 12px;
+}
+
+/* The Low line only needs room for a few digits. */
+.field input.short-input {
+  max-width: 160px;
+}
+
+/* "(optional)" after Unit. */
+.optional {
+  font-weight: normal;
+  color: var(--muted);
+}
+
+/* Help lines ("Saves as: …", "3 gallons", "0 = Out. 1 to 2 = Low…"). */
+.field-help {
+  margin: 6px 0 0;
+  font-size: 17px;
+  color: var(--muted);
+}
+
+/* "Its current count will be cleared.": bold, with a black bar. */
+.field-warning {
+  margin: 8px 0 0;
+  padding-left: 10px;
+  font-weight: bold;
+  border-left: 6px solid var(--ink);
+}
+
+/* What's missing or wrong, under the field: red text and a red bar,
+   with the words saying what to fix (not only the color). */
+.field-error {
+  margin: 6px 0 0;
+  padding-left: 10px;
+  font-weight: bold;
+  color: var(--out);
+  border-left: 6px solid var(--out);
+}
+
+/* Save above Cancel; Discard above Keep editing. */
+.form-buttons {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+/* "Discard your changes?" with its two buttons. */
+.discard-box p {
+  margin: 0;
+}
+.discard-box .form-buttons {
+  margin-top: 12px;
+}

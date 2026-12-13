@@ -85,6 +85,101 @@
       </div>
     </section>
 
+    <!-- Screen 3: the item form (issue #73), for "Add item" and for a
+         tapped item ("Edit item"). manage.js fills it in, checks it and
+         saves it. Each field has a line under it for what's missing or
+         wrong (hidden when there's nothing to say). -->
+    <section id="form-screen" hidden>
+      <form id="item-form" novalidate>
+        <!-- `disabled` on this fieldset turns every field off while saving. -->
+        <fieldset id="item-fieldset" class="plain-fieldset">
+
+          <!-- 1. Name -->
+          <div class="field">
+            <label for="item-name">Name</label>
+            <input id="item-name" type="text" maxlength="80" autocomplete="off"
+                   aria-describedby="item-name-error">
+            <p id="item-name-error" class="field-error" hidden></p>
+          </div>
+
+          <!-- 2. List: Kitchen, Front of house, or Both (saved as `shared`) -->
+          <fieldset class="field choice-group" aria-describedby="item-area-error">
+            <legend>List</legend>
+            <div class="choices choices-3">
+              <label class="choice"><input type="radio" name="item-area" value="kitchen"> <span>Kitchen</span></label>
+              <label class="choice"><input type="radio" name="item-area" value="foh"> <span>Front of house</span></label>
+              <label class="choice"><input type="radio" name="item-area" value="shared"> <span>Both</span></label>
+            </div>
+            <p id="item-area-error" class="field-error" hidden></p>
+          </fieldset>
+
+          <!-- 3. Category: that list's categories, Seasonal / Special,
+               and "Add new category…" (shows the text box) -->
+          <div class="field">
+            <label for="item-category">Category</label>
+            <select id="item-category" aria-describedby="item-category-error"></select>
+            <div id="new-category-box" class="sub-field" hidden>
+              <label for="item-new-category">New category name</label>
+              <input id="item-new-category" type="text" maxlength="60" autocomplete="off"
+                     aria-describedby="new-category-preview item-category-error">
+              <p id="new-category-preview" class="field-help" hidden></p>
+            </div>
+            <p id="item-category-error" class="field-error" hidden></p>
+          </div>
+
+          <!-- 4. Counted or tapped -->
+          <fieldset class="field choice-group" aria-describedby="item-tracking-help item-tracking-error">
+            <legend>Counted or tapped</legend>
+            <p id="item-tracking-help" class="field-help">Counted: staff enter how many. Tapped: staff tap Out / Low / Good.</p>
+            <div class="choices choices-2">
+              <label class="choice"><input type="radio" name="item-tracking" value="count"> <span>Counted</span></label>
+              <label class="choice"><input type="radio" name="item-tracking" value="tap"> <span>Tapped</span></label>
+            </div>
+            <p id="tracking-warning" class="field-warning" hidden>Its current count will be cleared.</p>
+            <p id="item-tracking-error" class="field-error" hidden></p>
+          </fieldset>
+
+          <!-- 5. Unit (optional): the unit for 1, e.g. "gallon" -->
+          <div class="field">
+            <label for="item-unit">Unit <span class="optional">(optional)</span></label>
+            <input id="item-unit" type="text" maxlength="40" autocomplete="off"
+                   placeholder="e.g. gallon" aria-describedby="unit-preview item-unit-error">
+            <p id="unit-preview" class="field-help" hidden></p>
+            <p id="item-unit-error" class="field-error" hidden></p>
+          </div>
+
+          <!-- 6. Low line: only for counted items -->
+          <div id="low-at-field" class="field" hidden>
+            <label for="item-low-at">Low line</label>
+            <input id="item-low-at" type="number" inputmode="numeric" min="0" step="1"
+                   class="short-input" aria-describedby="low-at-help low-at-edit-help item-low-at-error">
+            <p id="low-at-help" class="field-help"></p>
+            <p id="low-at-edit-help" class="field-help" hidden>Changes Out / Low / Good right away. The last-updated time stays.</p>
+            <p id="item-low-at-error" class="field-error" hidden></p>
+          </div>
+
+          <!-- What happened when saving ("Didn't save…"). -->
+          <p id="form-message" class="manage-message" role="alert" hidden></p>
+
+          <!-- 8. Save and Cancel -->
+          <div class="form-buttons">
+            <button type="submit" id="save-button" class="primary-button">Save</button>
+            <button type="button" id="cancel-button" class="secondary-button">Cancel</button>
+          </div>
+        </fieldset>
+      </form>
+
+      <!-- Cancel with unsaved changes asks first, here (no browser pop-up). -->
+      <div id="discard-box" class="manage-message discard-box" role="alertdialog"
+           aria-labelledby="discard-question" hidden>
+        <p id="discard-question">Discard your changes?</p>
+        <div class="form-buttons">
+          <button type="button" id="discard-button" class="primary-button">Discard</button>
+          <button type="button" id="keep-editing-button" class="secondary-button">Keep editing</button>
+        </div>
+      </div>
+    </section>
+
     <!-- While the page checks for a saved sign-in, or signs out. -->
     <p id="busy-message" class="message">Loading...</p>
   </main>
