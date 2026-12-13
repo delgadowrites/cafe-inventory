@@ -260,7 +260,7 @@ Some items can't be counted usefully in whole containers: the kitchen works from
 
 ### Count and Dashboard tabs
 
-Each item is either **counted** or **tapped**, never both. Mockup: [[Package 5 count screen mockup](https://claude.ai/artifact/QEa1RJ8GsDxcHtoRMmzAFX)](https://claude.ai/artifact/QEa1RJ8GsDxcHtoRMmzAFX).
+Each item is either **counted** or **tapped**, never both. Mockup: [Package 5 count screen mockup](https://claude.ai/artifact/QEa1RJ8GsDxcHtoRMmzAFX).
 
 |  | Counted item (`tracking = 'count'`) | Tapped item (`tracking = 'tap'`) |
 | --- | --- | --- |
@@ -347,7 +347,7 @@ The live app writes `items.status` directly, so the database keeps accepting tha
 
 ## Version 4: Manager back end (Package 2)
 
-Colin and JT sign in on a manager page and add, edit, move, archive and restore items themselves. Guiding rule, in Carlos's words: "The point of the back end is to reduce reliance on texting me for changes." Plan: [[Package 2 plan: Manager back end](https://claude.ai/artifact/AHdjUeegZJhWgcpqv66Jcn)](https://claude.ai/artifact/AHdjUeegZJhWgcpqv66Jcn); issues and prompts: [[Package 2 build pack](https://claude.ai/artifact/M8nmQpnrzfRC9urgDbBJLv)](https://claude.ai/artifact/M8nmQpnrzfRC9urgDbBJLv).
+Colin and JT sign in on a manager page and add, edit, move, archive and restore items themselves. Guiding rule, in Carlos's words: "The point of the back end is to reduce reliance on texting me for changes." Plan: [Package 2 plan: Manager back end](https://claude.ai/artifact/AHdjUeegZJhWgcpqv66Jcn); issues and prompts: [Package 2 build pack](https://claude.ai/artifact/M8nmQpnrzfRC9urgDbBJLv).
 
 ### Problem (v4)
 
@@ -450,10 +450,10 @@ Build PRs go into a `package-2` branch; `main` (the live app) changes only at la
 | Feature | What it adds |
 | --- | --- |
 | Spanish toggle | Full Spanish interface for Spanish-speaking staff |
-| GM sign-in with permissions | The GM adds, removes and reorders items in the app |
-| Status history | A log of every change, to answer "what runs out most often?" |
+| GM sign-in with permissions | The GM adds, removes and reorders items in the app: now Version 4 (see above), manager sign-in for Colin, JT and Carlos |
+| Status history | A log of every change, to answer "what runs out most often?": now Version 3 (see above), every count and tap is kept in `counts` (daily-check queries 5–7); item changes are logged since Version 4 (query 8) |
 | Live updates | The dashboard changes on screen when anyone taps (Supabase Realtime) |
-| Numeric counts and par levels | Quantities with per-item thresholds that set Low automatically |
-| Front of house | Barista inventory: now Version 2 (see above), testing Fri, Nov 27 |
+| Numeric counts and par levels | Quantities with per-item thresholds that set Low automatically: now Version 3 (see above). A target par and shopping list are still to come |
+| Front of house | Barista inventory: now Version 2 (see above), tested Fri, Nov 27 |
 | Supplies | Front-of-house supplies |
 | Whole-cafe inventory | Long-term: one inventory tracking system for the entire cafe |
