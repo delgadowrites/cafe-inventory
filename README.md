@@ -4,6 +4,7 @@ A phone app for the cafe's stock lists: one for the kitchen, one for the barista
 
 - **Kitchen list:** https://delgadowrites.github.io/cafe-inventory/
 - **Front-of-house list:** https://delgadowrites.github.io/cafe-inventory/?area=foh
+- **Manager page:** https://delgadowrites.github.io/cafe-inventory/manage.html (managers only, with email and password; see [Managers](#managers))
 - **Printable QR signs:** kitchen wall https://delgadowrites.github.io/cafe-inventory/qr.html, barista station https://delgadowrites.github.io/cafe-inventory/qr.html?area=foh
 - **PRD:** [docs/PRD.md](docs/PRD.md)
 - **Launch checklist:** [docs/launch-checklist.md](docs/launch-checklist.md)
@@ -38,9 +39,68 @@ A phone app for the cafe's stock lists: one for the kitchen, one for the barista
 2. Use it as the shopping list. Tap **Refresh** if staff are updating while you look. **Good** items are folded away; tap the Good heading to see them.
 3. After restocking, go to **Count** and tap **Good** on each restocked item.
 
+## Managers
+
+Managers (Colin, JT, Carlos) look after the item lists themselves, on a separate page with its own sign-in. Staff phones stay as they are: no login, and they can only count and tap.
+
+### Opening the manager page
+On either staff list, tap **Dashboard**, scroll to the bottom and tap **Manager** (or open https://delgadowrites.github.io/cafe-inventory/manage.html). Sign in with the email and password Carlos set up. The phone stays signed in until **Sign out**. The manager sign-in is kept apart from the staff app's, so signing in or out on a staff phone doesn't change who its counts are saved as.
+
+### What managers can do
+The page lists every active item in three tabs, **Kitchen**, **Front of house** and **Shared**, by category in shelf order (Seasonal / Special first, as on the staff app). Tap an item to change it, or **Add item** for a new one.
+
+- **Add an item:** name, list (Kitchen, Front of house or Both), category (or **Add new category…**), counted or tapped, unit (optional, the unit for 1: "gallon") and Low line (counted items). A new item goes to the bottom of its category; a new category goes after the list's other categories (Shared stays last).
+- **Change any of the seven details** of an item: the same fields, plus its position. Changing a Low line moves the item to the right Out / Low / Good group at once, without changing its time. Switching an item from counted to tapped clears its count.
+- **Move up / Move down:** changes the shelf order within its category. Each move saves at once.
+- **Archive:** takes an item off both the staff app and the manager list, after asking first. Its count history stays.
+- **Restore:** under **Archived items** (at the bottom of the list). The item comes back in its old place and category, with its last count or status.
+
+Managers can't delete items, change counts or history, or manage accounts. Two items can't have the same name, ignoring capitals (archived ones included: restore those instead).
+
+### Adding a manager (Carlos)
+1. In Supabase, project **cafe-inventory** → **Authentication** → **Users** → **Add user** → **Create new user**.
+2. Enter their **email** and a **password**, turn on **Auto Confirm User** (so no email is sent), and tap **Create user**.
+3. In the **SQL Editor**, run this one line with their name and the same email (it's also at the top of `sql/11-managers.sql`):
+   ```sql
+   insert into public.managers (user_id, name) select id, 'Colin' from auth.users where email = 'name@example.com';
+   ```
+   "INSERT 0 1" means it worked; "INSERT 0 0" means no account has that email (check the spelling in step 2).
+4. Send them the link and their password, and have them sign in once while you're there. The name is what the page shows ("Signed in as Colin") and what the change log shows.
+
+### Removing a manager
+In the **SQL Editor**, delete their row from `managers`, e.g.:
+```sql
+delete from public.managers where name = 'Colin';
+```
+They're signed out of the manager page the next time it loads (a staff list still works for them, like for anyone). Deleting their account in **Authentication** → **Users** also removes the row. Their changes stay in the log.
+
+### Passwords
+Managers can't change or reset their password in the app: there's no sign-up or "forgot password" link, and no emails go out. Carlos handles it in Supabase, **Authentication** → **Users**: open the user and set a new password if the dashboard offers it. Otherwise, delete the account and add it again with a new password (steps 1–3 above). Their older changes in the log then show the old account's id instead of their name.
+
+### The change log
+Every new item and every change a manager makes (add, edit, archive, restore) is saved in `item_changes`, with who and when. Staff counts and taps aren't in it (they're in `counts`). The page has no screen for it: read it in the **SQL Editor**. The newest 50 changes, with the item and manager names:
+
+```sql
+select
+  to_char(c.changed_at at time zone 'America/New_York', 'Dy Mon DD, HH12:MI AM') as changed_at,
+  c.action,
+  c.after ->> 'name' as item,
+  case when c.changed_by is null then 'Carlos (SQL Editor)'
+       else coalesce(m.name, u.email, c.changed_by::text) end as who
+from public.item_changes as c
+left join public.managers as m on m.user_id = c.changed_by
+left join auth.users      as u on u.id = c.changed_by
+order by c.changed_at desc, c.id desc
+limit 50;
+```
+
+For what changed in each one (e.g. "unit: quarts -> quart"), use **query 8** in `sql/daily-check.sql`.
+
 ## Adding, removing or renaming items
 
-The app can only change an item's **status**. Items themselves are managed in Supabase: project **cafe-inventory** → **Table Editor** → `items`.
+**Managers now do this in the app:** see [Managers](#managers) above. That's the normal way, and every change is logged.
+
+Carlos can still change items directly in Supabase (project **cafe-inventory** → **Table Editor** → `items`, or the **SQL Editor**), as the owner. Those changes are logged too, with an empty `changed_by` ("Carlos (SQL Editor)" in query 8). Prefer **archiving** (`active` = false) to deleting: an item with counts can't be deleted, and an item without any can be. The notes below are for those direct changes.
 
 **`area` sets which list an item is in:** `kitchen`, `foh` (front of house) or `shared` (both lists, one status). It's required: the database refuses a row without it, or with any other value.
 
@@ -48,8 +108,8 @@ The app can only change an item's **status**. Items themselves are managed in Su
 
 | To... | Do this |
 |---|---|
-| **Add an item** | Insert a row. Fill in `name`, `area` (`kitchen`, `foh` or `shared`; required) and `category` (spelled exactly like the existing category, e.g. `Dairy`; Shared items use `Shared` and then show under the "Shared" heading in both lists), and a `sort_order` between the two items it sits between on the shelf (e.g. `75` between `70` and `80`). Leave `status` and `updated_at` empty: they default to `good` and now. Leave `id` empty too, so the Table Editor generates it. |
-| **Remove an item** | Delete its row. |
+| **Add an item** | Insert a row. Fill in `name`, `area` (`kitchen`, `foh` or `shared`; required) and `category` (spelled exactly like the existing category, e.g. `Dairy`; Shared items use `Shared` and then show under the "Shared" heading in both lists), and a `sort_order` between the two items it sits between on the shelf (e.g. `75` between `70` and `80`). Leave `status` and `updated_at` empty: they default to `good` and now. Leave `id` empty too, so the Table Editor generates it. Set `tracking`, `unit` and `low_at` as on the manager page. |
+| **Remove an item** | Set `active` to `false` (archive). Deleting the row only works for an item that has never been counted or tapped. |
 | **Rename an item** | Edit `name`. |
 | **Move an item** | Change its `sort_order`. |
 | **Add a category** | Add an item with the new category name and a `sort_order` where that shelf section starts. |
@@ -59,14 +119,16 @@ Changes show up when the app is reloaded (Count) or the Dashboard is opened or r
 ## How it's built
 
 - Plain HTML, CSS and JavaScript with no build step, hosted on **GitHub Pages** from the `main` branch.
-- **supabase-js** is loaded from the jsDelivr CDN, **pinned to version 2.119.2** in `index.html`, so the app only changes when we choose to update it. To update, change the version in the `<script>` tag, then retest on a phone (items load, a tap saves, the Dashboard loads, airplane mode shows "Didn't save, tap again").
-- **Supabase** (Postgres) stores the `items` table. The page signs in **anonymously** in the background, only when the browser has no saved session, so each phone is one anonymous user.
+- **supabase-js** is loaded from the jsDelivr CDN, **pinned to version 2.119.2** in `index.html` and `manage.html`, so the app only changes when we choose to update it. To update, change the version in the `<script>` tag, then retest on a phone (items load, a tap saves, the Dashboard loads, airplane mode shows "Didn't save, tap again").
+- **Supabase** (Postgres) stores the `items` table. The staff page signs in **anonymously** in the background, only when the browser has no saved session, so each phone is one anonymous user. The manager page (`manage.html`) never signs in anonymously: managers sign in with email and password, saved under its own key (`cafe-inventory-manager`), apart from the staff session.
 - Only the **publishable** key is in the front-end code. What a visitor can do is limited by the database permissions below. Never put a secret key (`sb_secret_...`) in this repo.
 
 | File | What it is |
 |---|---|
 | `index.html` | Page structure: tabs, Count list, Dashboard, "Unknown area" screen |
 | `script.js` | Which list (`?area`), sign-in, loading, saving, Dashboard, "X ago" times (commented section by section) |
+| `manage.html` | The manager page: sign in, item list, item form, Archived items |
+| `manage.js` | Manager sign-in (email and password, its own saved session), the item list, add / edit, Move up / Move down, archive and restore (commented section by section) |
 | `style.css` | Phone-first, high-contrast styles; status colors are CSS variables at the top |
 | `qr.html` | Printable QR code signs: `qr.html` prints the kitchen sign, `qr.html?area=foh` the front-of-house sign |
 | `sql/` | Database changes, run in order in the Supabase SQL Editor |
@@ -85,14 +147,26 @@ Changes show up when the app is reloaded (Count) or the Dashboard is opened or r
 | `08-quantities.sql` | **Package 5.** Adds `quantity`, `unit`, `low_at` (the Low line) and `tracking` (`count` or `tap`) to `items`, and a `counts` table: one row per count or tap, the history. Signed-in users can read `counts` and add rows, nothing else. Triggers check each new row, work out Out / Low / Good from a count (0 = Out, 1 up to `low_at` = Low, above = Good), and copy the result onto the item. `updated_at` now only refreshes when a status is saved, not when a unit or Low line is edited. Keeps the old `update (status)` right, so the old code keeps working. **Live project:** run before any Package 5 code goes live. |
 | `08-check.sql` | **Changes nothing.** Tests the rules from `08` on Eggs, Whole Milk and Salt, then undoes every test change. All good: a table that starts "All 9 tests PASS". Anything wrong: an error listing every test as PASS or FAIL. Run after `08` (and again any time). |
 | `09-starter-units-pars.sql` | **Package 5.** Starter `unit`, `low_at` and `tracking` for all 96 items, from the "Units and Starter Pars" Sheet (Dec 5): 53 counted, 43 tapped. Doesn't touch `status` or `updated_at`. All or nothing: if the count isn't exactly 96 or a name matches no item, it stops with an error listing the names and changes nothing. **Live project:** run after `08`, before the Package 5 code goes live. |
-| `daily-check.sql` | **Changes nothing; run any time.** Read-only queries for the morning check: a summary per list, what's Out or Low, new phones (anonymous sign-ins), a sanity check (empty = all good), activity per day, and three tuning-week queries (usage of counted items, every rise, tapped items' history) for setting real Low lines. Highlight one query at a time. The tuning queries start from a marked `TUNING START` line (7 days ago by default). |
-| `10-lock-down-quantities.sql` | **Package 5, 1–2 days after launch**, once every phone has the new code: removes the old `update (status)` right and its policy, so every save goes through `counts`. |
+| `daily-check.sql` | **Changes nothing; run any time.** Read-only queries for the morning check: a summary per list, what's Out or Low, new phones (anonymous sign-ins), a sanity check (empty = all good), activity per day, three tuning-week queries (usage of counted items, every rise, tapped items' history) for setting real Low lines, and the item changes of the last 7 days (query 8: who added, changed, moved, archived or restored what). Highlight one query at a time. The tuning queries start from a marked `TUNING START` line (7 days ago by default). |
+| `10-lock-down-quantities.sql` | **Package 5, 1–2 days after launch**, once every phone has the new code: removes the old `update (status)` right and its policy, so every save goes through `counts`. In Package 2 it's also the staff limit: it must run before `14`, after the last shift of a day. |
+| `11-managers.sql` | **Package 2.** Creates the `managers` table (one row per manager account) and `is_manager()` (true when the signed-in user is in it). Managers can read the table; staff phones see no rows; nobody using the app can add or remove a manager. The header has the one-line insert Carlos runs to add a manager after creating their account in Authentication. Staff see no change. |
+| `11-managers-undo.sql` | **Not run. Only to undo `11`.** Drops the policy, `is_manager()` and the `managers` table. Run `14-manager-rules-undo.sql` first if `14` ran (it stops with a message otherwise). |
+| `12-archive.sql` | **Package 2.** Adds `active` (true / false) to `items`. Every item starts active, so nothing disappears; `status`, `quantity` and `updated_at` don't change. Managers will archive items instead of deleting them, keeping their count history. |
+| `12-archive-undo.sql` | **Not run. Only to undo `12`.** Drops `active`, so archived items come back on the lists. First revert `main` if the Package 2 staff app is live (it asks for `active`), and run `13-change-log-undo.sql` first if `13` ran (it stops with a message otherwise). |
+| `13-change-log.sql` | **Package 2.** A quiet log, `item_changes`: one row for each new item and each change to the eight manager fields (`name`, `area`, `category`, `sort_order`, `unit`, `low_at`, `tracking`, `active`), with the action (`add`, `edit`, `archive`, `restore`), the fields before and after, who (the manager's account; empty for a change made in the SQL Editor) and when. Staff counts and taps are never logged. App users can't read or write it; Carlos reads it in the Table Editor or SQL Editor. |
+| `13-change-log-undo.sql` | **Not run. Only to undo `13`. The log is lost** (export it to CSV first if needed). Drops the trigger, its functions and `item_changes`. |
+| `13-check.sql` | **Changes nothing.** Tests `11`–`13` on a throwaway test item and one real counted item, then undoes every test change. All good: a table that starts "All 6 tests PASS". Anything wrong: an error listing every test as PASS or FAIL. Test 6 (every item active) is meant for right after `12`: once something is archived, it fails and lists the archived items. |
+| `14-manager-rules.sql` | **Package 2.** What managers may change. Signed-in users get the right to add an item (`name`, `area`, `category`, `sort_order`, `unit`, `low_at`, `tracking`) and to change those seven plus `active`, and two rules ("Managers can add items", "Managers can update items") limit both to managers: a staff phone's update finds no rows and its insert is refused. Nobody can delete an item or change `status`, `quantity` or `updated_at` directly. Adds `move_item(item, 'up' / 'down')` for Move up / Move down: it swaps the item with the nearest active item in the same list and category, and does nothing at the ends. **Refuses to run until `10`, `11` and `12` have run** (before `10`, the old status rule would let staff phones use the new rights too). |
+| `14-manager-rules-undo.sql` | **Not run. Only to undo `14`.** Drops both rules and `move_item`, and takes back the insert and update rights. Leaves `10` in place (its undo is `99-rollback-quantities.sql`). Run it first when undoing Package 2. |
+| `14-check.sql` | **Changes nothing.** Pretends to be a staff phone and a manager (two real anonymous accounts, one made a manager only for the test) and runs 9 tests of `14`'s rules and Move up, then undoes every test change. All good: a table that starts "All 9 tests PASS". |
 | `99-rollback-foh.sql` | **Not run. Only to undo the front-of-house launch**, before reverting the code: see "Undo the front-of-house launch" below. |
 | `99-rollback-quantities.sql` | **Not run. Only to undo the Package 5 launch:** first revert `main` to the commit before the Package 5 merge, then run this only if `10` already ran. Gives back the `update (status)` right and policy; keeps the new columns and the `counts` history. |
 
 **Package 5 run order (live project):** `08-quantities.sql` → `08-check.sql` (all PASS) → `09-starter-units-pars.sql` → (merge `package-5` into `main` at launch) → `10-lock-down-quantities.sql` after 1–2 days. `99-rollback-quantities.sql` only for a rollback.
 
-Row Level Security is on. App users can't add or delete items: items are only added or removed in the Table Editor. After `08`, the one thing app users can add is a row in `counts` (a count or tap); they can never change or delete one.
+**Package 2 run order (live project):** `11-managers.sql` → `12-archive.sql` → `13-change-log.sql` → `13-check.sql` (all PASS) → (after the last shift of a day) `10-lock-down-quantities.sql` → `14-manager-rules.sql` → `14-check.sql` (all PASS) → (merge `package-2` into `main` at launch). `11`, `12` and `13` change nothing staff can see. **Undo order:** `14` → `13` → `12` → `11` (each file's `-undo.sql`; `12-archive-undo.sql` only after `main` is reverted).
+
+Row Level Security is on. Staff phones can't add, change or delete items: after `08` and `10`, the one thing they can add is a row in `counts` (a count or tap), and they can never change or delete one. After `14`, managers (accounts in `managers`) can add items and change their seven details and `active`, but never delete an item or change `status`, `quantity` or `updated_at` directly. Nobody using the app can delete an item.
 
 ### Rebuild the database from scratch
 If the Supabase project is ever lost or paused for good, everything can be rebuilt from this repo:

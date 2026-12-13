@@ -637,6 +637,29 @@ body:has(.refresh-notice:not([hidden])) {
   font-size: 18px;
 }
 
+/* "Manager" at the very bottom of the Dashboard (issue #71): small and
+   plain on purpose (managers know it's there; staff don't need it), but
+   still a 48px-tall tap target, centered, with the usual focus ring. */
+.manager-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-width: 120px;
+  min-height: 48px;
+  margin: 32px auto 0;
+  padding: 0 16px;
+  font-size: 16px;
+  color: var(--muted);
+  text-decoration: underline;
+  touch-action: manipulation;
+}
+
+.manager-link:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* "None" under an empty status. */
 .none {
   margin: 10px 0;
@@ -669,4 +692,374 @@ body:has(.refresh-notice:not([hidden])) {
 .area-link:focus-visible {
   outline: 4px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* =====================================================================
+   Manager page (manage.html, Package 2, issue #72)
+   The same black-and-white look as the staff app: 20px text, 48px+ tap
+   targets, thick black frames, the blue focus ring. Everything here is
+   used only by manage.html.
+   ===================================================================== */
+
+/* Three tabs (Kitchen, Front of house, Shared) instead of two. A little
+   smaller text, so "Front of house" fits a 360px phone (on two lines if
+   it must). */
+.tabs-3 {
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 16px;
+}
+.tabs-3 .tab {
+  padding-left: 4px;
+  padding-right: 4px;
+  font-size: 0.95rem;
+  line-height: 1.15;
+}
+.tabs-3 .tab + .tab {
+  border-left: 3px solid var(--ink);
+}
+.heading-font .tabs-3 .tab {
+  letter-spacing: 0.08em;
+}
+
+/* Email and password: label above a big box. */
+.field {
+  margin: 0 0 16px;
+}
+.field label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: bold;
+}
+.field input {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+}
+.field input:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Sign in and Add item: full width, solid black. */
+.primary-button {
+  width: 100%;
+  min-height: 56px;
+  color: var(--paper);
+  background: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+}
+.primary-button:active {
+  background: #333;
+}
+.primary-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* Sign out: full width, white with a black frame. */
+.secondary-button {
+  width: 100%;
+  min-height: 56px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+}
+.secondary-button:active {
+  background: #e6e6e6;
+}
+
+/* "Back to the inventory", "Archived items": plain underlined links,
+   centered, still 48px tall to tap. */
+.plain-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin: 12px 0;
+  color: var(--ink);
+  text-decoration: underline;
+  touch-action: manipulation;
+}
+.plain-link:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Messages: wrong password, not a manager, "Coming in the next issue".
+   Bold, in a black frame, so they stand out without color. */
+.manage-message {
+  margin: 12px 0;
+  padding: 10px 12px;
+  font-weight: bold;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+}
+
+/* "Signed in as Colin": quiet, above Add item. */
+.signed-in-as {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+/* Category bands: the staff app's black band, with its own padding (the
+   staff bands get theirs from the fold button). */
+.manage-category h2 {
+  padding: 10px 12px;
+}
+.manage-category ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One item = one button across the full width: the name in bold, and
+   under it "gallon · Low at 1 · Counted". A line between items, like
+   the staff list. */
+.manage-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 4px;
+  text-align: left;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+  border-bottom: 2px solid var(--ink);
+}
+.manage-row:active {
+  background: #e6e6e6;
+}
+.manage-row:focus-visible {
+  outline-offset: -4px;
+}
+.manage-row-details {
+  font-size: 17px;
+  font-weight: normal;
+  color: var(--muted);
+}
+
+/* Archived items, Sign out and Back to the inventory, under the list. */
+.manage-footer {
+  margin-top: 32px;
+}
+
+/* ---------- The item form: Add item / Edit item (issue #73) ---------- */
+
+/* The form's outer fieldset only exists to switch every field off while
+   saving; it draws nothing. */
+.plain-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Groups of choices (List, Counted or tapped): a bold title like the
+   other labels, then big buttons side by side. */
+.choice-group {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.choice-group legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: bold;
+}
+.choices {
+  display: grid;
+  gap: 8px;
+}
+.choices-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.choices-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+/* Each choice is a real radio button, hidden, with its label drawn as a
+   big button: white with a black frame, solid black when chosen (so it
+   doesn't rely on color). */
+.field label.choice {
+  position: relative;
+  display: block;
+  margin: 0;
+  font-weight: bold;
+}
+.field .choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choice span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  height: 100%;
+  padding: 6px 4px;
+  text-align: center;
+  line-height: 1.15;
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.choice input:checked + span {
+  color: var(--paper);
+  background: var(--ink);
+}
+.choice input:focus-visible + span {
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+.choice input:disabled + span {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* The Category dropdown: the same big box as the text fields. */
+.field select {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+}
+.field select:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The new-category box, under the dropdown. */
+.sub-field {
+  margin-top: 12px;
+}
+
+/* The Low line only needs room for a few digits. */
+.field input.short-input {
+  max-width: 160px;
+}
+
+/* "(optional)" after Unit. */
+.optional {
+  font-weight: normal;
+  color: var(--muted);
+}
+
+/* Help lines ("Saves as: …", "3 gallons", "0 = Out. 1 to 2 = Low…"). */
+.field-help {
+  margin: 6px 0 0;
+  font-size: 17px;
+  color: var(--muted);
+}
+
+/* "Its current count will be cleared.": bold, with a black bar. */
+.field-warning {
+  margin: 8px 0 0;
+  padding-left: 10px;
+  font-weight: bold;
+  border-left: 6px solid var(--ink);
+}
+
+/* What's missing or wrong, under the field: red text and a red bar,
+   with the words saying what to fix (not only the color). */
+.field-error {
+  margin: 6px 0 0;
+  padding-left: 10px;
+  font-weight: bold;
+  color: var(--out);
+  border-left: 6px solid var(--out);
+}
+
+/* Save above Cancel; Discard above Keep editing. */
+.form-buttons {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+/* "Discard your changes?" with its two buttons. */
+.discard-box p {
+  margin: 0;
+}
+.discard-box .form-buttons {
+  margin-top: 12px;
+}
+
+/* ---------- Position, Archive, Archived items (issue #74) ---------- */
+
+/* "Position" title, like the other field labels. */
+.field-title {
+  margin: 0 0 6px;
+  font-weight: bold;
+}
+.position-text {
+  margin: 0 0 8px;
+}
+
+/* A button that can't be used right now (first / last item, saving). */
+.secondary-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Archive: set apart from Save and Cancel by space and a line. */
+.archive-area {
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 3px solid var(--ink);
+}
+
+/* Archived items: one row per item, the name and "Front of house ·
+   Milks" on the left, Restore on the right. */
+.archived-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.archived-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 8px 4px;
+  border-bottom: 2px solid var(--ink);
+}
+.archived-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.archived-row .manage-row-name {
+  font-weight: bold;
+}
+.restore-button {
+  width: auto;
+  min-width: 110px;
+  flex: none;
+  padding: 0 12px;
 }

@@ -203,6 +203,11 @@ function withTimeout(promise, ms) {
 //   unit      the unit for 1, e.g. "gallon"
 //   low_at    the Low line the database uses to work out the status
 //   tracking  "count" (number entry) or "tap" (Out / Low / Good buttons)
+//
+// Package 2 (issue #71): only ACTIVE items. A manager "archives" an item
+// they no longer stock (active = false, sql/12); it then disappears from
+// both tabs and from the heading totals, and comes back in its old place
+// if it's restored. Its count history stays in the database.
 const LOAD_TIMEOUT_MS = 15 * 1000;
 
 async function loadItems() {
@@ -210,6 +215,7 @@ async function loadItems() {
     .from("items")
     .select("id, name, category, sort_order, status, updated_at, area, quantity, unit, low_at, tracking")
     .in("area", [AREA, "shared"])
+    .eq("active", true)
     .order("sort_order", { ascending: true })
     .order("id", { ascending: true })
     .abortSignal(AbortSignal.timeout(LOAD_TIMEOUT_MS));
@@ -345,6 +351,16 @@ function showLoadError(container, text, err, retry) {
 // Items arrive already in shelf order. A Map remembers the order keys
 // were first added, so categories appear in the order of their first
 // item on the shelf, and items stay in sort_order inside each category.
+//
+// One exception (issue #71): the "Seasonal / Special" category always
+// comes FIRST, so this month's specials are at the top of the list. Every
+// other category keeps its shelf order, and the seasonal items keep
+// their sort_order among themselves. With no (active) seasonal items
+// there's no such group, so no empty heading. Both tabs use this: on the
+// Count tab it's the first section; on the Dashboard it's the first
+// subheading inside Out, Low and Good.
+const SEASONAL_CATEGORY = "Seasonal / Special";
+
 function groupByCategory(items) {
   const groups = new Map();
   for (const item of items) {
@@ -353,7 +369,15 @@ function groupByCategory(items) {
     }
     groups.get(item.category).push(item);
   }
-  return groups;
+
+  if (!groups.has(SEASONAL_CATEGORY)) return groups;
+
+  // Rebuild the Map with the seasonal group first, the rest in order.
+  const seasonalFirst = new Map([[SEASONAL_CATEGORY, groups.get(SEASONAL_CATEGORY)]]);
+  for (const [category, categoryItems] of groups) {
+    if (category !== SEASONAL_CATEGORY) seasonalFirst.set(category, categoryItems);
+  }
+  return seasonalFirst;
 }
 
 // ---------------------------------------------------------------------
