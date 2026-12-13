@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <!-- Makes the page fit phone screens instead of showing a zoomed-out desktop page -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Always show the light design, even on phones set to dark mode -->
+  <meta name="color-scheme" content="light">
+  <title>Manager - Cafe Inventory</title>
+  <!-- The cafe's heading font, Josefin Sans, exactly as in index.html:
+       used for the title, the tabs and the category bands, only once it
+       has loaded (manage.js, section 0b). -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@600;700&display=swap">
+  <!-- The staff app's styles (base look), plus a "Manager page" section
+       at the end of the same file. -->
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<!-- The manager page (Package 2, issue #72): where Colin and JT manage
+     the item list. It has its OWN sign-in (email + password), kept apart
+     from the staff app's anonymous sign-in, so signing in or out here
+     never changes the staff app on the same phone.
+     One screen shows at a time; manage.js switches them. -->
+<body class="manage-page">
+  <h1>Manager sign in</h1>
+
+  <main>
+    <!-- Screen 1: Sign in. No sign-up and no "forgot password": Carlos
+         creates manager accounts and changes passwords himself. -->
+    <section id="sign-in-screen" hidden>
+      <form id="sign-in-form" novalidate>
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="username"
+                 autocapitalize="off" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password"
+                 autocomplete="current-password" required>
+        </div>
+        <!-- What went wrong (wrong password, no connection, not a
+             manager, signed out). role="alert" makes screen readers read
+             it at once. Empty = hidden. -->
+        <p id="sign-in-message" class="manage-message" role="alert" hidden></p>
+        <button type="submit" id="sign-in-button" class="primary-button">Sign in</button>
+      </form>
+      <!-- Back to the staff list this person came from (manage.js sets
+           the address). -->
+      <a class="plain-link back-to-inventory" href="index.html">Back to the inventory</a>
+    </section>
+
+    <!-- Screen 2: the item list, for a signed-in manager. -->
+    <section id="list-screen" hidden>
+      <p id="signed-in-as" class="signed-in-as"></p>
+
+      <button type="button" id="add-item-button" class="primary-button">Add item</button>
+
+      <!-- "Coming in the next issue" (until #73 / #74), and other short
+           notes about the list. -->
+      <p id="list-notice" class="manage-message" role="status" hidden></p>
+
+      <!-- One tab per list. Unlike the staff app, each tab shows ONLY the
+           items with exactly that area: Shared items only under Shared. -->
+      <nav class="tabs tabs-3" role="tablist">
+        <button type="button" class="tab" role="tab" id="tab-kitchen" data-area="kitchen"
+                aria-controls="manage-list" aria-selected="true">Kitchen</button>
+        <button type="button" class="tab" role="tab" id="tab-foh" data-area="foh"
+                aria-controls="manage-list" aria-selected="false">Front of house</button>
+        <button type="button" class="tab" role="tab" id="tab-shared" data-area="shared"
+                aria-controls="manage-list" aria-selected="false">Shared</button>
+      </nav>
+
+      <!-- manage.js fills this with a band per category and a button per
+           item. -->
+      <div id="manage-list" role="tabpanel"></div>
+
+      <div class="manage-footer">
+        <a id="archived-link" class="plain-link" href="#archived">Archived items</a>
+        <button type="button" id="sign-out-button" class="secondary-button">Sign out</button>
+        <a class="plain-link back-to-inventory" href="index.html">Back to the inventory</a>
+      </div>
+    </section>
+
+    <!-- While the page checks for a saved sign-in, or signs out. -->
+    <p id="busy-message" class="message">Loading...</p>
+  </main>
+
+  <!-- The same Supabase library and pinned version as index.html (see the
+       note there before changing it), then this page's script. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
+  <script src="manage.js"></script>
+</body>
+
+</html>
