@@ -158,6 +158,19 @@
             <p id="item-low-at-error" class="field-error" hidden></p>
           </div>
 
+          <!-- 7. Position (Edit only, issue #74): "Position: 3 of 7 in
+               Dairy", Move up / Move down. Each move saves at once. -->
+          <div id="position-field" class="field" hidden>
+            <p class="field-title">Position</p>
+            <p id="position-text" class="position-text" aria-live="polite"></p>
+            <div class="choices choices-2">
+              <button type="button" id="move-up-button" class="secondary-button">Move up</button>
+              <button type="button" id="move-down-button" class="secondary-button">Move down</button>
+            </div>
+            <p id="position-help" class="field-help">Moves save right away.</p>
+            <p id="move-message" class="manage-message" role="status" hidden></p>
+          </div>
+
           <!-- What happened when saving ("Didn't save…"). -->
           <p id="form-message" class="manage-message" role="alert" hidden></p>
 
@@ -177,6 +190,31 @@
           <button type="button" id="discard-button" class="primary-button">Discard</button>
           <button type="button" id="keep-editing-button" class="secondary-button">Keep editing</button>
         </div>
+      </div>
+
+      <!-- Archive (Edit only, issue #74): set apart from Save and Cancel,
+           and asks first, here. -->
+      <div id="archive-area" class="archive-area" hidden>
+        <button type="button" id="archive-button" class="secondary-button">Archive</button>
+        <div id="archive-box" class="manage-message discard-box" role="alertdialog"
+             aria-labelledby="archive-question" hidden>
+          <p id="archive-question"></p>
+          <div class="form-buttons">
+            <button type="button" id="archive-confirm-button" class="primary-button">Archive it</button>
+            <button type="button" id="archive-keep-button" class="secondary-button">Keep it</button>
+          </div>
+        </div>
+        <p id="archive-message" class="manage-message" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <!-- Screen 4: Archived items (issue #74), every archived item of all
+         three lists, each with Restore. -->
+    <section id="archived-screen" hidden>
+      <p id="archived-message" class="manage-message" role="status" hidden></p>
+      <div id="archived-list"></div>
+      <div class="manage-footer">
+        <a id="back-to-items-link" class="plain-link" href="#">Back to items</a>
       </div>
     </section>
 

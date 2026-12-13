@@ -1006,3 +1006,60 @@ body:has(.refresh-notice:not([hidden])) {
 .discard-box .form-buttons {
   margin-top: 12px;
 }
+
+/* ---------- Position, Archive, Archived items (issue #74) ---------- */
+
+/* "Position" title, like the other field labels. */
+.field-title {
+  margin: 0 0 6px;
+  font-weight: bold;
+}
+.position-text {
+  margin: 0 0 8px;
+}
+
+/* A button that can't be used right now (first / last item, saving). */
+.secondary-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Archive: set apart from Save and Cancel by space and a line. */
+.archive-area {
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 3px solid var(--ink);
+}
+
+/* Archived items: one row per item, the name and "Front of house ·
+   Milks" on the left, Restore on the right. */
+.archived-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.archived-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 8px 4px;
+  border-bottom: 2px solid var(--ink);
+}
+.archived-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.archived-row .manage-row-name {
+  font-weight: bold;
+}
+.restore-button {
+  width: auto;
+  min-width: 110px;
+  flex: none;
+  padding: 0 12px;
+}

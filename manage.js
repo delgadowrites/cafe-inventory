@@ -13,9 +13,9 @@
 //             ends up (they're signed out at once).
 //   list      the active items of one list (Kitchen, Front of house or
 //             Shared), by category, in the staff app's order.
-//   form      add an item, or change one (#73, section 11).
-// Moving, archiving and restoring (#74) come next; until then Archived
-// items says "Coming in the next issue".
+//   form      add an item, or change one (#73, section 11); move it up
+//             or down, or archive it (#74, section 12).
+//   archived  every archived item, each with Restore (#74, section 13).
 // =====================================================================
 
 // ---------------------------------------------------------------------
@@ -60,7 +60,6 @@ const TEXT = {
   signInFailed: "Couldn't sign in. Try again, or text Carlos.",
   loadFailed: "Couldn't load the items.",
   noItems: "No items on this list yet.",
-  comingSoon: "Coming in the next issue.",
   // The item form (#73)
   addTitle: "Add item",
   editTitle: "Edit item",
@@ -68,7 +67,18 @@ const TEXT = {
   saved: "Saved",
   didntSave: "Didn't save. Check the Wi-Fi and try again.",
   cantChange: "This account can't make changes. Text Carlos.",
+  // Moving, archiving, restoring (#74)
+  moved: "Moved",
+  movesSave: "Moves save right away.",
+  saveFirst: "Save first, then move it.",
+  archiving: "Archiving\u2026",            // "Archiving…"
+  restoring: "Restoring\u2026",            // "Restoring…"
+  archivedTitle: "Archived items",
+  noArchived: "No archived items.",
 };
+
+// How each list is named on this page.
+const AREA_NAMES = { kitchen: "Kitchen", foh: "Front of house", shared: "Shared" };
 
 // ---------------------------------------------------------------------
 // 0b. The cafe's heading font (same as script.js, section 0b)
@@ -119,17 +129,21 @@ const listEl = document.getElementById("manage-list");
 const archivedLink = document.getElementById("archived-link");
 const signOutButton = document.getElementById("sign-out-button");
 const formScreen = document.getElementById("form-screen");
+const archivedScreen = document.getElementById("archived-screen");
 
-// Shows one screen: "sign-in", "list", "form" or "busy" ("Loading...").
+// Shows one screen: "sign-in", "list", "form", "archived" or "busy"
+// ("Loading...").
 // The big title changes with it (the form sets its own: Add / Edit item).
 function showScreen(name, busyText = "Loading...") {
   signInScreen.hidden = name !== "sign-in";
   listScreen.hidden = name !== "list";
   formScreen.hidden = name !== "form";
+  archivedScreen.hidden = name !== "archived";
   busyMessage.hidden = name !== "busy";
   busyMessage.textContent = busyText;
   if (name === "sign-in") titleEl.textContent = TEXT.signInTitle;
   if (name === "list") titleEl.textContent = TEXT.listTitle;
+  if (name === "archived") titleEl.textContent = TEXT.archivedTitle;
 }
 
 // The Sign in screen, with a message on it (or none).
@@ -319,7 +333,7 @@ signOutButton.addEventListener("click", async () => {
 // If the sign-in ends some other way (it expired and couldn't be
 // renewed, or Sign out was tapped in another tab), go back to Sign in.
 db.auth.onAuthStateChange((event) => {
-  if (event === "SIGNED_OUT" && !signingOut && (!listScreen.hidden || !formScreen.hidden)) {
+  if (event === "SIGNED_OUT" && !signingOut && (!listScreen.hidden || !formScreen.hidden || !archivedScreen.hidden)) {
     showSignIn(TEXT.signInAgain);
   }
 });
@@ -522,11 +536,11 @@ for (const tab of tabButtons) {
 }
 
 // ---------------------------------------------------------------------
-// 9. Notes under a row or button; Archived items (not built yet)
+// 9. Notes under a row or button
 // ---------------------------------------------------------------------
 // A short note right under what it's about, so it's seen without
 // scrolling: "Saved" under an item after the form saved it (#73), and
-// "Coming in the next issue." under Archived items (#74 builds it).
+// "Whole Milk archived." under the tabs (#74).
 function showNotice(text, afterEl) {
   listNotice.textContent = text;
   listNotice.hidden = false;
@@ -549,7 +563,7 @@ listEl.addEventListener("click", (event) => {
 
 archivedLink.addEventListener("click", (event) => {
   event.preventDefault();
-  showNotice(TEXT.comingSoon, archivedLink);
+  openArchived();
 });
 
 // ---------------------------------------------------------------------
@@ -606,8 +620,24 @@ let startValues = null;
 // Where the list was scrolled to, so Cancel goes back to the same place.
 let listScrollY = 0;
 let saving = false;
+let moving = false;     // a Move up / Move down is being saved (#74)
+let archiving = false;  // an Archive is being saved (#74)
 
 // --- Small helpers -----------------------------------------------------
+
+// Puts a saved item (as the database sent it back) into allItems, and
+// keeps allItems in shelf order (sort_order, then id), as loaded, so the
+// item shows where the staff app will put it.
+function sortItems() {
+  allItems.sort((a, b) =>
+    a.sort_order - b.sort_order || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+}
+function keepItem(row) {
+  const at = allItems.findIndex((i) => i.id === row.id);
+  if (at >= 0) allItems[at] = row;
+  else allItems.push(row);
+  sortItems();
+}
 
 // "  Whole   Milk " -> "Whole Milk"
 function tidySpaces(text) {
@@ -747,6 +777,8 @@ function updateFormParts() {
   lowAtField.hidden = !counted;
   lowAtHelp.textContent = lowAtHelpText(lowAtInput.value);
   lowAtEditHelp.hidden = !editing;
+
+  updatePosition();
 }
 
 // --- Messages next to fields --------------------------------------------
@@ -816,6 +848,12 @@ function openForm(item) {
     lowAtInput.value = "1";
   }
   newCategoryInput.value = "";
+  // Position and Archive: only for an item that exists (#74).
+  document.getElementById("position-field").hidden = !item;
+  archiveArea.hidden = !item;
+  moveMessage.hidden = true;
+  archiveBox.hidden = true;
+  archiveMessage.hidden = true;
   updateFormParts();
   startValues = readForm();
 
@@ -830,6 +868,7 @@ function closeForm() {
   discardBox.hidden = true;
   showScreen("list");
   selectTab(currentArea);
+  renderList(); // moves (#74) may have changed the order
   window.scrollTo(0, listScrollY);
 }
 
@@ -988,7 +1027,7 @@ function isRefusedError(err) {
 
 itemForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (saving) return;
+  if (saving || moving || archiving) return;
 
   const values = checkForm();
   if (!values) return;
@@ -1011,13 +1050,7 @@ itemForm.addEventListener("submit", async (event) => {
 
     // Saved. Now update the page: the item in its new state, on its
     // list's tab, with "Saved" under it.
-    const at = allItems.findIndex((i) => i.id === row.id);
-    if (at >= 0) allItems[at] = row;
-    else allItems.push(row);
-    // Back in shelf order (sort_order, then id), as loaded, so a moved
-    // or new item shows where the staff app will put it.
-    allItems.sort((a, b) =>
-      a.sort_order - b.sort_order || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+    keepItem(row);
 
     currentArea = row.area;
     showScreen("list");
@@ -1049,7 +1082,8 @@ itemForm.addEventListener("submit", async (event) => {
 // Nothing changed: straight back to the list. Something changed: ask
 // first, right here ("Discard your changes?").
 cancelButton.addEventListener("click", () => {
-  if (saving) return;
+  if (saving || moving || archiving) return;
+  archiveBox.hidden = true;
   if (readForm() === startValues) {
     closeForm();
     return;
@@ -1064,6 +1098,286 @@ document.getElementById("discard-button").addEventListener("click", closeForm);
 document.getElementById("keep-editing-button").addEventListener("click", () => {
   discardBox.hidden = true;
   cancelButton.focus();
+});
+
+// ---------------------------------------------------------------------
+// 12. Position (Move up / Move down) and Archive, on Edit item (#74)
+// ---------------------------------------------------------------------
+// Moving uses move_item() from sql/14: it swaps the item with the
+// nearest active item above or below it in its list and category, and
+// logs both in item_changes. Each tap saves at once; the rest of the
+// form still waits for Save.
+
+const positionText = document.getElementById("position-text");
+const positionHelp = document.getElementById("position-help");
+const moveUpButton = document.getElementById("move-up-button");
+const moveDownButton = document.getElementById("move-down-button");
+const moveMessage = document.getElementById("move-message");
+const archiveArea = document.getElementById("archive-area");
+const archiveButton = document.getElementById("archive-button");
+const archiveBox = document.getElementById("archive-box");
+const archiveConfirmButton = document.getElementById("archive-confirm-button");
+const archiveMessage = document.getElementById("archive-message");
+
+// The active items in the same list and category as `item`, in shelf
+// order (allItems is kept in that order).
+function categoryRun(item) {
+  return allItems.filter((i) => i.active && i.area === item.area && i.category === item.category);
+}
+
+// "Position: 3 of 7 in Dairy". Move up is off on the first item, Move
+// down on the last, both while a move saves, and both (with "Save first,
+// then move it.") while the List or Category has unsaved changes.
+function updatePosition() {
+  if (!editing) return;
+  const run = categoryRun(editing);
+  const at = run.findIndex((i) => i.id === editing.id);
+  positionText.textContent = `Position: ${at + 1} of ${run.length} in ${editing.category}`;
+  const placeChanged =
+    radioValue("item-area") !== editing.area || chosenCategory() !== editing.category;
+  positionHelp.textContent = placeChanged ? TEXT.saveFirst : TEXT.movesSave;
+  moveUpButton.disabled = moving || placeChanged || at <= 0;
+  moveDownButton.disabled = moving || placeChanged || at < 0 || at >= run.length - 1;
+}
+
+// Reads every item again (after a move whose result can't be worked out
+// here, e.g. someone else changed the order meanwhile).
+async function reloadItems() {
+  const items = await request(
+    db
+      .from("items")
+      .select(ITEM_COLUMNS)
+      .order("sort_order", { ascending: true })
+      .order("id", { ascending: true }),
+  );
+  allItems = items;
+  editing = allItems.find((i) => i.id === editing.id) ?? editing;
+}
+
+async function moveItem(direction, button) {
+  if (!editing || moving || saving || archiving) return;
+  moving = true;
+  moveMessage.hidden = true;
+  updatePosition();
+
+  const run = categoryRun(editing);
+  const at = run.findIndex((i) => i.id === editing.id);
+  const neighbour = run[direction === "up" ? at - 1 : at + 1];
+
+  try {
+    const newSort = await request(
+      db.rpc("move_item", { p_item_id: editing.id, p_direction: direction }),
+    );
+    if (
+      newSort !== null &&
+      neighbour &&
+      newSort === neighbour.sort_order &&
+      neighbour.sort_order !== editing.sort_order
+    ) {
+      // The usual case: the two numbers were swapped.
+      neighbour.sort_order = editing.sort_order;
+      editing.sort_order = newSort;
+      sortItems();
+    } else {
+      // Anything else (nothing to swap, or renumbered): read it back.
+      try {
+        await reloadItems();
+      } catch (reloadErr) {
+        console.error("Moved, but couldn't read the new order:", reloadErr);
+      }
+    }
+    moveMessage.textContent = TEXT.moved;
+    moveMessage.hidden = false;
+  } catch (err) {
+    console.error("Could not move the item:", err);
+    if (isSignedOutError(err)) {
+      moving = false;
+      await signOutQuietly();
+      showSignIn(TEXT.signInAgain);
+      return;
+    }
+    moveMessage.textContent = isRefusedError(err) ? TEXT.cantChange : TEXT.didntSave;
+    moveMessage.hidden = false;
+  } finally {
+    moving = false;
+    updatePosition();
+    // Keep the place for the next tap: the same button, or the other
+    // one when this one just turned off (now first or last).
+    if (!formScreen.hidden) {
+      const other = button === moveUpButton ? moveDownButton : moveUpButton;
+      (button.disabled && !other.disabled ? other : button).focus();
+    }
+  }
+}
+
+moveUpButton.addEventListener("click", () => moveItem("up", moveUpButton));
+moveDownButton.addEventListener("click", () => moveItem("down", moveDownButton));
+
+// --- Archive ----------------------------------------------------------------
+
+// Asks first, right under the button.
+archiveButton.addEventListener("click", () => {
+  if (!editing || saving || moving || archiving) return;
+  discardBox.hidden = true;
+  archiveMessage.hidden = true;
+  document.getElementById("archive-question").textContent =
+    `Archive ${editing.name}? Staff won't see it any more. ` +
+    "Its count history stays, and you can restore it from Archived items.";
+  archiveBox.hidden = false;
+  archiveBox.scrollIntoView({ block: "nearest" });
+  archiveConfirmButton.focus();
+});
+
+document.getElementById("archive-keep-button").addEventListener("click", () => {
+  archiveBox.hidden = true;
+  archiveButton.focus();
+});
+
+// Archive = active false, saved first. Unsaved changes in the form are
+// not saved with it. Then the list, with "Whole Milk archived."
+archiveConfirmButton.addEventListener("click", async () => {
+  if (!editing || saving || moving || archiving) return;
+  archiving = true;
+  itemFieldset.disabled = true;
+  archiveButton.disabled = true;
+  archiveConfirmButton.disabled = true;
+  archiveConfirmButton.textContent = TEXT.archiving;
+
+  try {
+    const row = await request(
+      db.from("items").update({ active: false }).eq("id", editing.id).select(ITEM_COLUMNS).single(),
+    );
+    keepItem(row);
+    currentArea = row.area;
+    showScreen("list");
+    selectTab(currentArea);
+    renderList();
+    showNotice(`${row.name} archived.`, document.querySelector("#list-screen .tabs"));
+    window.scrollTo(0, 0);
+  } catch (err) {
+    console.error("Could not archive the item:", err);
+    if (isSignedOutError(err)) {
+      await signOutQuietly();
+      showSignIn(TEXT.signInAgain);
+      return;
+    }
+    archiveBox.hidden = true;
+    archiveMessage.textContent = isRefusedError(err) ? TEXT.cantChange : TEXT.didntSave;
+    archiveMessage.hidden = false;
+  } finally {
+    archiving = false;
+    itemFieldset.disabled = false;
+    archiveButton.disabled = false;
+    archiveConfirmButton.disabled = false;
+    archiveConfirmButton.textContent = "Archive it";
+  }
+});
+
+// ---------------------------------------------------------------------
+// 13. Archived items (#74)
+// ---------------------------------------------------------------------
+// Every archived item of all three lists, by list, category and name,
+// each with Restore. Restoring sets active back to true: the item keeps
+// its sort_order, category and last count or status, so it comes back
+// where it was.
+
+const archivedListEl = document.getElementById("archived-list");
+const archivedMessage = document.getElementById("archived-message");
+const AREA_ORDER = ["kitchen", "foh", "shared"];
+
+function openArchived() {
+  hideNotice();
+  listScrollY = window.scrollY;
+  archivedMessage.hidden = true;
+  renderArchived();
+  showScreen("archived");
+  window.scrollTo(0, 0);
+}
+
+function renderArchived() {
+  const items = allItems
+    .filter((i) => !i.active)
+    .sort((a, b) =>
+      AREA_ORDER.indexOf(a.area) - AREA_ORDER.indexOf(b.area) ||
+      a.category.localeCompare(b.category) ||
+      a.name.localeCompare(b.name));
+
+  if (items.length === 0) {
+    showMessage(archivedListEl, TEXT.noArchived);
+    return;
+  }
+
+  const ul = document.createElement("ul");
+  ul.className = "archived-items";
+  for (const item of items) {
+    const li = document.createElement("li");
+    li.className = "archived-row";
+
+    const text = document.createElement("div");
+    text.className = "archived-row-text";
+    const name = document.createElement("span");
+    name.className = "manage-row-name";
+    name.textContent = item.name;
+    const details = document.createElement("span");
+    details.className = "manage-row-details";
+    details.textContent = `${AREA_NAMES[item.area] ?? item.area} \u00b7 ${item.category}`;
+    text.append(name, details);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-button restore-button";
+    button.textContent = "Restore";
+    button.setAttribute("aria-label", `Restore ${item.name}`);
+    button.dataset.id = item.id;
+
+    li.append(text, button);
+    ul.append(li);
+  }
+  archivedListEl.replaceChildren(ul);
+}
+
+function showArchivedMessage(text) {
+  archivedMessage.textContent = text;
+  archivedMessage.hidden = false;
+  archivedMessage.scrollIntoView({ block: "nearest" });
+}
+
+archivedListEl.addEventListener("click", async (event) => {
+  const button = event.target.closest(".restore-button");
+  if (!button || button.disabled) return;
+  const item = allItems.find((i) => String(i.id) === button.dataset.id);
+  if (!item) return;
+
+  button.disabled = true;
+  button.textContent = TEXT.restoring;
+  archivedMessage.hidden = true;
+
+  try {
+    const row = await request(
+      db.from("items").update({ active: true }).eq("id", item.id).select(ITEM_COLUMNS).single(),
+    );
+    keepItem(row);
+    renderArchived();
+    showArchivedMessage(`Restored. ${row.name} is back in ${row.category}.`);
+  } catch (err) {
+    console.error("Could not restore the item:", err);
+    if (isSignedOutError(err)) {
+      await signOutQuietly();
+      showSignIn(TEXT.signInAgain);
+      return;
+    }
+    button.disabled = false;
+    button.textContent = "Restore";
+    showArchivedMessage(isRefusedError(err) ? TEXT.cantChange : TEXT.didntSave);
+  }
+});
+
+document.getElementById("back-to-items-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  showScreen("list");
+  selectTab(currentArea);
+  renderList();
+  window.scrollTo(0, listScrollY);
 });
 
 // ---------------------------------------------------------------------
