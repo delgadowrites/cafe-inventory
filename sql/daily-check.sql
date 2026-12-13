@@ -1,5 +1,5 @@
 -- =====================================================================
--- daily-check.sql  (issue #57, Package 5)
+-- daily-check.sql  (issue #57, Package 5; query 8: issue #75, Package 2)
 -- Safe to run any time: changes nothing.
 -- Read-only health check for the Cafe Inventory app, for the Supabase
 -- SQL Editor every weekday morning, and for setting real Low lines
@@ -22,6 +22,8 @@
 --   Query 6   Tuning week: usage of counted items      -> after the week
 --   Query 6b  Tuning week: every rise (restocks)       -> with query 6
 --   Query 7   Tuning week: tapped items' history       -> after the week
+--   Query 8   Item changes in the last 7 days (managers) -> weekly / when
+--                                                   something looks odd
 --
 -- Times are shown in New York time.
 --
@@ -393,6 +395,61 @@ left join public.counts as c
 where i.tracking = 'tap'
 group by i.id, i.area, i.category, i.name, i.status, i.sort_order
 order by times_out desc, times_low desc, i.area, i.sort_order;
+
+
+-- ---------------------------------------------------------------------
+-- Query 8: Item changes in the last 7 days (Package 2)
+-- ---------------------------------------------------------------------
+-- What managers (and Carlos, in the SQL Editor) changed about items,
+-- from the `item_changes` log (sql/13), newest first. Staff counts and
+-- taps are never in this log: they're in `counts` (queries 5-7).
+--   changed_at   when, in New York time
+--   action       add      a new item
+--                edit     name, list, category, position, unit, Low
+--                         line or counted / tapped changed (a Move up /
+--                         Move down is two edits: one per item swapped)
+--                archive  taken off the lists
+--                restore  back on the lists
+--   item         the item's name after the change
+--   who          the manager's name from `managers`; "Carlos (SQL
+--                Editor)" when the log has no account (a change made in
+--                the SQL Editor or Table Editor); the account's email if
+--                it's no longer a manager
+--   changed      which of the eight fields changed, with old -> new,
+--                e.g. "unit: quarts -> quart". For an add: "new item".
+-- What normal looks like: a few rows after a manager session, none on
+-- most days. Warning signs: changes nobody remembers making, or many
+-- archives at once.
+-- To look further back, change '7 days' below.
+select
+  to_char(c.changed_at at time zone 'America/New_York', 'Dy Mon DD, HH12:MI AM')
+                                                                 as changed_at,
+  c.action,
+  c.after ->> 'name'                                             as item,
+  case
+    when c.changed_by is null then 'Carlos (SQL Editor)'
+    else coalesce(m.name, u.email, c.changed_by::text)
+  end                                                            as who,
+  case
+    when c.action = 'add' then 'new item'
+    else (
+      select string_agg(
+               f.field || ': ' ||
+               coalesce(c.before ->> f.field, '(empty)') || ' -> ' ||
+               coalesce(c.after  ->> f.field, '(empty)'),
+               '; ' order by f.n)
+      from (values
+              (1, 'name'), (2, 'area'), (3, 'category'), (4, 'sort_order'),
+              (5, 'unit'), (6, 'low_at'), (7, 'tracking'), (8, 'active')
+           ) as f(n, field)
+      where c.before -> f.field is distinct from c.after -> f.field
+    )
+  end                                                            as changed
+from public.item_changes as c
+left join public.managers as m on m.user_id = c.changed_by
+left join auth.users      as u on u.id = c.changed_by
+where c.changed_at >= now() - interval '7 days'
+order by c.changed_at desc, c.id desc;
 
 
 -- ---------------------------------------------------------------------
