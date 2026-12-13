@@ -60,6 +60,11 @@
     <section id="dashboard-view" role="tabpanel" aria-labelledby="tab-dashboard" hidden>
       <button type="button" id="refresh-button" class="refresh-button">Refresh</button>
       <div id="dashboard-list"></div>
+      <!-- The way in for Colin and JT (Package 2, issue #71): a small,
+           plain link at the very bottom of the Dashboard only (not on
+           Count, not on the "Unknown area" screen). Same tab. Staff who
+           tap it only ever see the manager sign-in screen. -->
+      <a class="manager-link" href="manage.html">Manager</a>
       <!-- Same bar as the Count tab's: shown when a reload after coming
            back to the page fails. The list on screen stays. -->
       <div id="dashboard-notice" class="refresh-notice" role="status" hidden>

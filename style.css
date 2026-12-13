@@ -637,6 +637,29 @@ body:has(.refresh-notice:not([hidden])) {
   font-size: 18px;
 }
 
+/* "Manager" at the very bottom of the Dashboard (issue #71): small and
+   plain on purpose (managers know it's there; staff don't need it), but
+   still a 48px-tall tap target, centered, with the usual focus ring. */
+.manager-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  min-width: 120px;
+  min-height: 48px;
+  margin: 32px auto 0;
+  padding: 0 16px;
+  font-size: 16px;
+  color: var(--muted);
+  text-decoration: underline;
+  touch-action: manipulation;
+}
+
+.manager-link:focus-visible {
+  outline: 4px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* "None" under an empty status. */
 .none {
   margin: 10px 0;
