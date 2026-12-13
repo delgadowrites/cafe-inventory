@@ -634,6 +634,21 @@ function unitLabel(unit, quantity) {
   return /(s|x|ch|sh)$/i.test(unit) ? `${unit}es` : `${unit}s`;
 }
 
+// The unit is saved for 1 ("quart"); the staff app adds the plural
+// itself. So a unit typed as a plural is saved as its singular, or the
+// staff app would show "3 quartses":
+//   "quarts" -> "quart", "bags" -> "bag", "cases" -> "case",
+//   "boxes" -> "box", "glasses" -> "glass", "inches" -> "inch",
+//   "dishes" -> "dish"
+// Left as typed: words ending in ss, us or is ("glass", "bus"), and
+// anything of 2 letters or less ("lbs" -> "lb" still works).
+function singularUnit(unit) {
+  if (unit.length <= 2) return unit;
+  if (/(ss|x|ch|sh)es$/i.test(unit)) return unit.slice(0, -2);
+  if (/[^sui]s$/i.test(unit)) return unit.slice(0, -1);
+  return unit;
+}
+
 function radioValue(name) {
   return itemForm.querySelector(`input[name="${name}"]:checked`)?.value ?? "";
 }
@@ -719,9 +734,14 @@ function updateFormParts() {
   );
 
   // Unit preview, as the staff app will show 3 of it (counted items).
-  const unit = tidySpaces(unitInput.value);
-  unitPreview.hidden = !counted;
-  unitPreview.textContent = `On the staff app: ${unit ? `3 ${unitLabel(unit, 3)}` : "3"}`;
+  // A plural typed by mistake also says what will be saved.
+  const typedUnit = tidySpaces(unitInput.value);
+  const unit = singularUnit(typedUnit);
+  unitPreview.hidden = !counted && unit === typedUnit;
+  unitPreview.textContent = [
+    unit !== typedUnit ? `Saves as: ${unit} (the unit for 1).` : "",
+    counted ? `On the staff app: ${unit ? `3 ${unitLabel(unit, 3)}` : "3"}` : "",
+  ].filter(Boolean).join(" ");
 
   // Low line: only for counted items.
   lowAtField.hidden = !counted;
@@ -893,7 +913,7 @@ function checkForm() {
   const tracking = radioValue("item-tracking");
   if (tracking === "") errors.tracking = "Choose Counted or Tapped.";
 
-  const unit = tidySpaces(unitInput.value);
+  const unit = singularUnit(tidySpaces(unitInput.value));
   if (unit.length > MAX_UNIT_LENGTH) errors.unit = `${MAX_UNIT_LENGTH} characters at most.`;
 
   let lowAt = null;
