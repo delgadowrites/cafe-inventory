@@ -13,8 +13,9 @@
 //             ends up (they're signed out at once).
 //   list      the active items of one list (Kitchen, Front of house or
 //             Shared), by category, in the staff app's order.
-// Adding and editing items (#73), moving, archiving and restoring (#74)
-// come next; until then those buttons say "Coming in the next issue".
+//   form      add an item, or change one (#73, section 11).
+// Moving, archiving and restoring (#74) come next; until then Archived
+// items says "Coming in the next issue".
 // =====================================================================
 
 // ---------------------------------------------------------------------
@@ -60,6 +61,13 @@ const TEXT = {
   loadFailed: "Couldn't load the items.",
   noItems: "No items on this list yet.",
   comingSoon: "Coming in the next issue.",
+  // The item form (#73)
+  addTitle: "Add item",
+  editTitle: "Edit item",
+  saving: "Saving\u2026",                 // "Saving…"
+  saved: "Saved",
+  didntSave: "Didn't save. Check the Wi-Fi and try again.",
+  cantChange: "This account can't make changes. Text Carlos.",
 };
 
 // ---------------------------------------------------------------------
@@ -110,12 +118,14 @@ const listNotice = document.getElementById("list-notice");
 const listEl = document.getElementById("manage-list");
 const archivedLink = document.getElementById("archived-link");
 const signOutButton = document.getElementById("sign-out-button");
+const formScreen = document.getElementById("form-screen");
 
-// Shows one screen: "sign-in", "list" or "busy" ("Loading...").
-// The big title changes with it.
+// Shows one screen: "sign-in", "list", "form" or "busy" ("Loading...").
+// The big title changes with it (the form sets its own: Add / Edit item).
 function showScreen(name, busyText = "Loading...") {
   signInScreen.hidden = name !== "sign-in";
   listScreen.hidden = name !== "list";
+  formScreen.hidden = name !== "form";
   busyMessage.hidden = name !== "busy";
   busyMessage.textContent = busyText;
   if (name === "sign-in") titleEl.textContent = TEXT.signInTitle;
@@ -309,7 +319,7 @@ signOutButton.addEventListener("click", async () => {
 // If the sign-in ends some other way (it expired and couldn't be
 // renewed, or Sign out was tapped in another tab), go back to Sign in.
 db.auth.onAuthStateChange((event) => {
-  if (event === "SIGNED_OUT" && !signingOut && !listScreen.hidden) {
+  if (event === "SIGNED_OUT" && !signingOut && (!listScreen.hidden || !formScreen.hidden)) {
     showSignIn(TEXT.signInAgain);
   }
 });
@@ -317,8 +327,11 @@ db.auth.onAuthStateChange((event) => {
 // ---------------------------------------------------------------------
 // 7. The item list
 // ---------------------------------------------------------------------
-// All active items of all three lists, loaded together; the tabs only
-// choose which ones to show (no new load when switching tabs).
+// Every item of all three lists, loaded together; the tabs only choose
+// which ones to show (no new load when switching tabs). Archived items
+// (active = false) are loaded too but never listed here: the item form
+// needs them, to refuse a name an archived item already has and to
+// number new items after them (#73).
 let allItems = [];
 
 // The tab that's open. A manager who came from the front-of-house list
@@ -352,8 +365,7 @@ async function openList({ alreadyChecked = false } = {}) {
       request(
         db
           .from("items")
-          .select("id, name, area, category, sort_order, unit, low_at, tracking")
-          .eq("active", true)
+          .select("id, name, area, category, sort_order, unit, low_at, tracking, quantity, active")
           .order("sort_order", { ascending: true })
           .order("id", { ascending: true }),
       ),
@@ -433,7 +445,7 @@ function groupByCategory(items) {
 //     </button></li>...</ul>
 //   </section>
 function renderList() {
-  const items = allItems.filter((item) => item.area === currentArea);
+  const items = allItems.filter((item) => item.active && item.area === currentArea);
   if (items.length === 0) {
     showMessage(listEl, TEXT.noItems);
     return;
@@ -510,10 +522,11 @@ for (const tab of tabButtons) {
 }
 
 // ---------------------------------------------------------------------
-// 9. Not built yet: Add item, editing a row, Archived items
+// 9. Notes under a row or button; Archived items (not built yet)
 // ---------------------------------------------------------------------
-// Each says "Coming in the next issue." right under what was tapped, so
-// it's seen without scrolling. (#73 builds Add / Edit, #74 Archived.)
+// A short note right under what it's about, so it's seen without
+// scrolling: "Saved" under an item after the form saved it (#73), and
+// "Coming in the next issue." under Archived items (#74 builds it).
 function showNotice(text, afterEl) {
   listNotice.textContent = text;
   listNotice.hidden = false;
@@ -524,16 +537,513 @@ function hideNotice() {
   listNotice.hidden = true;
 }
 
-addItemButton.addEventListener("click", () => showNotice(TEXT.comingSoon, addItemButton));
+// "Add item" opens an empty form; tapping an item opens it filled in.
+addItemButton.addEventListener("click", () => openForm(null));
 
 listEl.addEventListener("click", (event) => {
   const row = event.target.closest(".manage-row");
-  if (row) showNotice(TEXT.comingSoon, row);
+  if (!row) return;
+  const item = allItems.find((i) => String(i.id) === row.dataset.id);
+  if (item) openForm(item);
 });
 
 archivedLink.addEventListener("click", (event) => {
   event.preventDefault();
   showNotice(TEXT.comingSoon, archivedLink);
+});
+
+// ---------------------------------------------------------------------
+// 11. The item form: Add item and Edit item (#73)
+// ---------------------------------------------------------------------
+// One form for both. "Add item" opens it empty (on the open tab's
+// list); tapping an item opens it filled in. Fields, in order:
+//   Name, List (Kitchen / Front of house / Both), Category, Counted or
+//   tapped, Unit (optional), Low line (counted items only).
+// Save sends the item to the database FIRST and only then updates the
+// page. It never sends status, quantity, updated_at or active: those
+// change only through counts (and archiving, #74).
+//
+// The database (sql/14) only accepts these changes from a manager, and
+// its triggers do the rest: switching an item to Tapped clears its
+// count, and a new Low line works out Out / Low / Good again from the
+// count without changing the time. Every add and change is logged in
+// item_changes with the manager's id.
+
+// The select's value for "Add new category…" (no real category is
+// called this).
+const NEW_CATEGORY = "__new__";
+const MAX_NAME_LENGTH = 60;
+const MAX_CATEGORY_LENGTH = 40;
+const MAX_UNIT_LENGTH = 30;
+
+// The columns the list needs, read back after every save.
+const ITEM_COLUMNS = "id, name, area, category, sort_order, unit, low_at, tracking, quantity, active";
+
+const itemForm = document.getElementById("item-form");
+const itemFieldset = document.getElementById("item-fieldset");
+const nameInput = document.getElementById("item-name");
+const categorySelect = document.getElementById("item-category");
+const newCategoryBox = document.getElementById("new-category-box");
+const newCategoryInput = document.getElementById("item-new-category");
+const newCategoryPreview = document.getElementById("new-category-preview");
+const trackingWarning = document.getElementById("tracking-warning");
+const unitInput = document.getElementById("item-unit");
+const unitPreview = document.getElementById("unit-preview");
+const lowAtField = document.getElementById("low-at-field");
+const lowAtInput = document.getElementById("item-low-at");
+const lowAtHelp = document.getElementById("low-at-help");
+const lowAtEditHelp = document.getElementById("low-at-edit-help");
+const formMessage = document.getElementById("form-message");
+const saveButton = document.getElementById("save-button");
+const cancelButton = document.getElementById("cancel-button");
+const discardBox = document.getElementById("discard-box");
+
+// The item being changed, or null while adding a new one.
+let editing = null;
+// The form exactly as it was opened, to tell whether anything changed
+// (Cancel then asks before throwing changes away).
+let startValues = null;
+// Where the list was scrolled to, so Cancel goes back to the same place.
+let listScrollY = 0;
+let saving = false;
+
+// --- Small helpers -----------------------------------------------------
+
+// "  Whole   Milk " -> "Whole Milk"
+function tidySpaces(text) {
+  return text.trim().replace(/\s+/g, " ");
+}
+
+// A new category's name: tidy spaces, then a capital at the start of
+// each word, keeping the rest as typed:
+//   "frozen desserts" -> "Frozen Desserts", "BBQ sauce" -> "BBQ Sauce",
+//   "dry goods / snacks" -> "Dry Goods / Snacks"
+function capitalizeWords(text) {
+  return tidySpaces(text)
+    .split(" ")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+// A copy of unitLabel() from script.js (section 5c), the same rule, so
+// the preview says exactly what the staff app will: the unit as typed
+// for 1, otherwise its plural (+es after s, x, ch, sh; +s otherwise).
+function unitLabel(unit, quantity) {
+  if (!unit) return "";
+  if (quantity === 1) return unit;
+  return /(s|x|ch|sh)$/i.test(unit) ? `${unit}es` : `${unit}s`;
+}
+
+function radioValue(name) {
+  return itemForm.querySelector(`input[name="${name}"]:checked`)?.value ?? "";
+}
+
+function setRadio(name, value) {
+  for (const input of itemForm.querySelectorAll(`input[name="${name}"]`)) {
+    input.checked = input.value === value;
+  }
+}
+
+// The categories offered for a list: those of its active items, in shelf
+// order, with "Seasonal / Special" first (always offered, even with no
+// items in it yet).
+function categoriesFor(area) {
+  const names = [...groupByCategory(allItems.filter((i) => i.active && i.area === area)).keys()];
+  return names.includes(SEASONAL_CATEGORY)
+    ? names
+    : [SEASONAL_CATEGORY, ...names];
+}
+
+// Fills the Category dropdown for a list, keeping `keep` chosen if that
+// list has it (otherwise nothing is chosen).
+function fillCategories(area, keep) {
+  const options = [new Option(area ? "Choose a category" : "Choose a list first", "")];
+  if (area) {
+    for (const category of categoriesFor(area)) options.push(new Option(category, category));
+    options.push(new Option("Add new category…", NEW_CATEGORY));
+  }
+  categorySelect.replaceChildren(...options);
+  const values = options.map((o) => o.value);
+  categorySelect.value = keep && values.includes(keep) ? keep : "";
+}
+
+// The category the form would save, or "" if none is chosen / typed.
+// A typed new name that matches a category already on that list
+// (ignoring capitals) uses the existing name, so "dairy" can't make a
+// second Dairy.
+function chosenCategory() {
+  if (categorySelect.value !== NEW_CATEGORY) return categorySelect.value;
+  const typed = capitalizeWords(newCategoryInput.value);
+  if (typed === "") return "";
+  const existing = categoriesFor(radioValue("item-area"))
+    .find((c) => c.toLowerCase() === typed.toLowerCase());
+  return existing ?? typed;
+}
+
+// The help line under the Low line, for the number typed:
+//   2 -> "0 = Out. 1 to 2 = Low. 3 or more = Good."
+//   1 -> "0 = Out. 1 = Low. 2 or more = Good."
+//   0 -> "0 = Out. 1 or more = Good."
+function lowAtHelpText(value) {
+  if (!/^\d+$/.test(value.trim())) return "A whole number, 0 or more.";
+  const n = Number(value);
+  if (n === 0) return "0 = Out. 1 or more = Good.";
+  if (n === 1) return "0 = Out. 1 = Low. 2 or more = Good.";
+  return `0 = Out. 1 to ${n} = Low. ${n + 1} or more = Good.`;
+}
+
+// --- Showing the parts that depend on other fields -----------------------
+
+function updateFormParts() {
+  const tracking = radioValue("item-tracking");
+  const counted = tracking === "count";
+
+  // New category: the text box, and "Saves as: …".
+  const addingCategory = categorySelect.value === NEW_CATEGORY;
+  newCategoryBox.hidden = !addingCategory;
+  const savesAs = addingCategory ? chosenCategory() : "";
+  newCategoryPreview.hidden = savesAs === "";
+  const alreadyThere = savesAs !== "" &&
+    categoriesFor(radioValue("item-area")).includes(savesAs);
+  newCategoryPreview.textContent = alreadyThere
+    ? `Saves as: ${savesAs} (already on this list)`
+    : `Saves as: ${savesAs}`;
+
+  // Switching a counted item that has a count to Tapped clears the count.
+  trackingWarning.hidden = !(
+    editing &&
+    editing.tracking === "count" &&
+    editing.quantity !== null &&
+    editing.quantity !== undefined &&
+    tracking === "tap"
+  );
+
+  // Unit preview, as the staff app will show 3 of it (counted items).
+  const unit = tidySpaces(unitInput.value);
+  unitPreview.hidden = !counted;
+  unitPreview.textContent = `On the staff app: ${unit ? `3 ${unitLabel(unit, 3)}` : "3"}`;
+
+  // Low line: only for counted items.
+  lowAtField.hidden = !counted;
+  lowAtHelp.textContent = lowAtHelpText(lowAtInput.value);
+  lowAtEditHelp.hidden = !editing;
+}
+
+// --- Messages next to fields --------------------------------------------
+
+const FIELD_ERRORS = {
+  name: { el: document.getElementById("item-name-error"), focus: () => nameInput },
+  area: { el: document.getElementById("item-area-error"), focus: () => itemForm.querySelector('input[name="item-area"]') },
+  category: {
+    el: document.getElementById("item-category-error"),
+    focus: () => (categorySelect.value === NEW_CATEGORY ? newCategoryInput : categorySelect),
+  },
+  tracking: { el: document.getElementById("item-tracking-error"), focus: () => itemForm.querySelector('input[name="item-tracking"]') },
+  unit: { el: document.getElementById("item-unit-error"), focus: () => unitInput },
+  lowAt: { el: document.getElementById("item-low-at-error"), focus: () => lowAtInput },
+};
+
+function setFieldError(field, text) {
+  FIELD_ERRORS[field].el.textContent = text;
+  FIELD_ERRORS[field].el.hidden = text === "";
+}
+
+function clearFormMessages() {
+  for (const field of Object.keys(FIELD_ERRORS)) setFieldError(field, "");
+  formMessage.hidden = true;
+  formMessage.textContent = "";
+  discardBox.hidden = true;
+}
+
+function showFormMessage(text) {
+  formMessage.textContent = text;
+  formMessage.hidden = false;
+}
+
+// --- Opening and closing the form ---------------------------------------
+
+// The raw form, for "did anything change?".
+function readForm() {
+  return JSON.stringify([
+    nameInput.value, radioValue("item-area"), categorySelect.value,
+    newCategoryInput.value, radioValue("item-tracking"), unitInput.value, lowAtInput.value,
+  ]);
+}
+
+// item: the item to change, or null to add a new one.
+function openForm(item) {
+  editing = item;
+  listScrollY = window.scrollY;
+  hideNotice();
+  clearFormMessages();
+  itemFieldset.disabled = false;
+  saveButton.textContent = "Save";
+
+  if (item) {
+    nameInput.value = item.name;
+    setRadio("item-area", item.area);
+    fillCategories(item.area, item.category);
+    setRadio("item-tracking", item.tracking);
+    unitInput.value = item.unit ?? "";
+    lowAtInput.value = String(item.low_at ?? 1);
+  } else {
+    // A new item starts on the open tab's list, with a Low line of 1.
+    nameInput.value = "";
+    setRadio("item-area", currentArea);
+    fillCategories(currentArea, "");
+    setRadio("item-tracking", "");
+    unitInput.value = "";
+    lowAtInput.value = "1";
+  }
+  newCategoryInput.value = "";
+  updateFormParts();
+  startValues = readForm();
+
+  showScreen("form");
+  titleEl.textContent = item ? TEXT.editTitle : TEXT.addTitle;
+  window.scrollTo(0, 0);
+  if (!item) nameInput.focus();
+}
+
+// Back to the list without saving, where it was.
+function closeForm() {
+  discardBox.hidden = true;
+  showScreen("list");
+  selectTab(currentArea);
+  window.scrollTo(0, listScrollY);
+}
+
+// --- Reacting to the fields ---------------------------------------------
+
+// A different list: its categories; the chosen one stays only if that
+// list has it too (a typed new category stays as typed).
+for (const input of itemForm.querySelectorAll('input[name="item-area"]')) {
+  input.addEventListener("change", () => {
+    const keep = categorySelect.value;
+    fillCategories(input.value, keep);
+    setFieldError("area", "");
+    updateFormParts();
+  });
+}
+
+for (const input of itemForm.querySelectorAll('input[name="item-tracking"]')) {
+  input.addEventListener("change", () => {
+    setFieldError("tracking", "");
+    updateFormParts();
+  });
+}
+
+categorySelect.addEventListener("change", () => {
+  setFieldError("category", "");
+  updateFormParts();
+  if (categorySelect.value === NEW_CATEGORY) newCategoryInput.focus();
+});
+
+nameInput.addEventListener("input", () => setFieldError("name", ""));
+newCategoryInput.addEventListener("input", () => {
+  setFieldError("category", "");
+  updateFormParts();
+});
+unitInput.addEventListener("input", () => {
+  setFieldError("unit", "");
+  updateFormParts();
+});
+lowAtInput.addEventListener("input", () => {
+  setFieldError("lowAt", "");
+  updateFormParts();
+});
+
+// --- Checking the form --------------------------------------------------
+
+// Returns the values to save, or null after showing what's missing or
+// wrong next to each field (and moving to the first one).
+function checkForm() {
+  clearFormMessages();
+  const errors = {};
+
+  const name = tidySpaces(nameInput.value);
+  if (name === "") {
+    errors.name = "Enter a name.";
+  } else if (name.length > MAX_NAME_LENGTH) {
+    errors.name = `${MAX_NAME_LENGTH} characters at most (this one has ${name.length}).`;
+  } else {
+    // No two items with the same name, ignoring capitals, on any list,
+    // archived ones included.
+    const other = allItems.find((i) =>
+      (!editing || i.id !== editing.id) && i.name.toLowerCase() === name.toLowerCase());
+    if (other) {
+      errors.name = other.active
+        ? `There's already an item called ${other.name}.`
+        : `An archived item is called ${other.name}. Restore it from Archived items instead.`;
+    }
+  }
+
+  const area = radioValue("item-area");
+  if (area === "") errors.area = "Choose a list.";
+
+  const category = chosenCategory();
+  if (category === "") {
+    errors.category = categorySelect.value === NEW_CATEGORY
+      ? "Type the new category's name."
+      : "Choose a category.";
+  } else if (category.length > MAX_CATEGORY_LENGTH) {
+    errors.category = `${MAX_CATEGORY_LENGTH} characters at most.`;
+  }
+
+  const tracking = radioValue("item-tracking");
+  if (tracking === "") errors.tracking = "Choose Counted or Tapped.";
+
+  const unit = tidySpaces(unitInput.value);
+  if (unit.length > MAX_UNIT_LENGTH) errors.unit = `${MAX_UNIT_LENGTH} characters at most.`;
+
+  let lowAt = null;
+  if (tracking === "count") {
+    if (!/^\d+$/.test(lowAtInput.value.trim())) {
+      errors.lowAt = "Enter the Low line: a whole number, 0 or more.";
+    } else {
+      lowAt = Number(lowAtInput.value.trim());
+    }
+  }
+
+  const fields = Object.keys(errors);
+  if (fields.length > 0) {
+    for (const field of fields) setFieldError(field, errors[field]);
+    FIELD_ERRORS[fields[0]].focus().focus();
+    return null;
+  }
+  return { name, area, category, tracking, unit: unit === "" ? null : unit, lowAt };
+}
+
+// Where a new item goes: the bottom of its category on that list (the
+// highest sort_order there + 10). A new category goes after everything
+// on the list (the list's highest + 10), so it shows as the last
+// category. Archived items count too, so a restored item never shares a
+// number. The item being changed doesn't count.
+function bottomSortOrder(area, category) {
+  const onList = allItems.filter((i) => i.area === area && (!editing || i.id !== editing.id));
+  const inCategory = onList.filter((i) => i.category === category);
+  const from = inCategory.length > 0 ? inCategory : onList;
+  if (from.length === 0) return 10;
+  return Math.max(...from.map((i) => i.sort_order)) + 10;
+}
+
+// What to send: every field for a new item; only what changed for an
+// edit. Never status, quantity, updated_at or active.
+function changesToSave(v) {
+  if (!editing) {
+    const row = {
+      name: v.name,
+      area: v.area,
+      category: v.category,
+      sort_order: bottomSortOrder(v.area, v.category),
+      unit: v.unit,
+      tracking: v.tracking,
+    };
+    if (v.tracking === "count") row.low_at = v.lowAt; // tapped: the default
+    return row;
+  }
+
+  const changes = {};
+  if (v.name !== editing.name) changes.name = v.name;
+  if (v.area !== editing.area) changes.area = v.area;
+  if (v.category !== editing.category) changes.category = v.category;
+  // A new list or category moves the item to the bottom of its new
+  // category.
+  if ("area" in changes || "category" in changes) {
+    changes.sort_order = bottomSortOrder(v.area, v.category);
+  }
+  if (v.unit !== (editing.unit ?? null)) changes.unit = v.unit;
+  if (v.tracking !== editing.tracking) changes.tracking = v.tracking;
+  if (v.tracking === "count" && v.lowAt !== editing.low_at) changes.low_at = v.lowAt;
+  return changes;
+}
+
+// The database refused (not a manager, or the rule found no row to
+// change), as opposed to a connection problem.
+function isRefusedError(err) {
+  return err?.code === "42501" || err?.code === "PGRST116" || err?.status === 403;
+}
+
+// --- Save -----------------------------------------------------------------
+
+itemForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (saving) return;
+
+  const values = checkForm();
+  if (!values) return;
+
+  const changes = changesToSave(values);
+  if (editing && Object.keys(changes).length === 0) {
+    closeForm(); // nothing changed: nothing to save
+    return;
+  }
+
+  saving = true;
+  itemFieldset.disabled = true;
+  saveButton.textContent = TEXT.saving;
+
+  try {
+    const query = editing
+      ? db.from("items").update(changes).eq("id", editing.id)
+      : db.from("items").insert(changes);
+    const row = await request(query.select(ITEM_COLUMNS).single());
+
+    // Saved. Now update the page: the item in its new state, on its
+    // list's tab, with "Saved" under it.
+    const at = allItems.findIndex((i) => i.id === row.id);
+    if (at >= 0) allItems[at] = row;
+    else allItems.push(row);
+    // Back in shelf order (sort_order, then id), as loaded, so a moved
+    // or new item shows where the staff app will put it.
+    allItems.sort((a, b) =>
+      a.sort_order - b.sort_order || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+
+    currentArea = row.area;
+    showScreen("list");
+    selectTab(currentArea);
+    renderList();
+    const rowButton = listEl.querySelector(`.manage-row[data-id="${CSS.escape(String(row.id))}"]`);
+    if (rowButton) {
+      showNotice(TEXT.saved, rowButton);
+      rowButton.scrollIntoView({ block: "center" });
+    }
+  } catch (err) {
+    console.error("Could not save the item:", err);
+    if (isSignedOutError(err)) {
+      await signOutQuietly();
+      showSignIn(TEXT.signInAgain);
+      return;
+    }
+    // Stay on the form with everything kept.
+    showFormMessage(isRefusedError(err) ? TEXT.cantChange : TEXT.didntSave);
+  } finally {
+    saving = false;
+    itemFieldset.disabled = false;
+    saveButton.textContent = "Save";
+  }
+});
+
+// --- Cancel ---------------------------------------------------------------
+
+// Nothing changed: straight back to the list. Something changed: ask
+// first, right here ("Discard your changes?").
+cancelButton.addEventListener("click", () => {
+  if (saving) return;
+  if (readForm() === startValues) {
+    closeForm();
+    return;
+  }
+  discardBox.hidden = false;
+  discardBox.scrollIntoView({ block: "nearest" });
+  document.getElementById("discard-button").focus();
+});
+
+document.getElementById("discard-button").addEventListener("click", closeForm);
+
+document.getElementById("keep-editing-button").addEventListener("click", () => {
+  discardBox.hidden = true;
+  cancelButton.focus();
 });
 
 // ---------------------------------------------------------------------
