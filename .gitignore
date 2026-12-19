@@ -1,1 +1,3 @@
 .DS_Store
+# Supabase CLI: local link to the project (made by supabase link / deploy)
+supabase/.temp/
