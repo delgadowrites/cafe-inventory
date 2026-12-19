@@ -135,6 +135,8 @@ curl -i -X POST 'https://<project-ref>.supabase.co/functions/v1/send-alerts' -H 
 
 Add `"message":"..."` to send other words. The answer lists who it went to (recipient ids) and any Twilio error. A text Twilio accepted but couldn't deliver (e.g. before the campaign is approved) shows no error here; look in Twilio Console → Monitor → Messaging logs.
 
+Before the Twilio campaign is approved, Twilio may accept a text and fail delivery later (error 30034). sms_log then shows a Twilio id, not an error. Check delivery in the Twilio Console's message logs.
+
 ## Adding, removing or renaming items
 
 **Managers now do this in the app:** see [Managers](#managers) above. That's the normal way, and every change is logged.

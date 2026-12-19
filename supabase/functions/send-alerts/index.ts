@@ -24,10 +24,11 @@
 //      it, ONE "many items were marked Out" text per person instead, at
 //      most once an hour; after that, alerts are marked sent quietly.
 //   5. Sends to every active recipient with sms_alerts on and a phone,
-//      and logs each text in sms_log.
-//   6. An alert whose text reached everyone is 'sent'. If any recipient
-//      failed, it stays 'pending' for the next run, and becomes 'failed'
-//      after 3 tries.
+//      and logs each text in sms_log (each person's failure too).
+//   6. An alert is 'sent' as soon as Twilio accepted its text for at
+//      least one person. Only when nobody's text was accepted is it a
+//      failed try: it stays 'pending' for the next run, and becomes
+//      'failed' after 3 tries.
 //   7. Answers with what it did, e.g.
 //      {"texts_sent":2,"alerts_sent":3,"alerts_failed":0,"alerts_skipped":0}
 //
@@ -39,7 +40,12 @@
 // from sql/15, which app users can't.
 
 // The same supabase-js version as the web app (index.html, manage.html).
-import { createClient } from "npm:@supabase/supabase-js@2.119.2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
+
+// The database client's type, used by every helper below. The tables
+// aren't described to TypeScript, so their rows are loosely typed.
+// deno-lint-ignore no-explicit-any
+type Db = SupabaseClient<any, "public", "public", any, any>;
 
 // ---------------------------------------------------------------------
 // Settings that don't change
@@ -160,7 +166,7 @@ Deno.serve(async (req) => {
 // Doesn't touch alerts. Logged as kind 'test' (which the hourly limit
 // doesn't count).
 async function testRun(
-  db: ReturnType<typeof createClient>,
+  db: Db,
   message: unknown,
 ): Promise<Response> {
   if (message !== undefined && (typeof message !== "string" || message.trim() === "")) {
@@ -188,7 +194,7 @@ async function testRun(
 // ---------------------------------------------------------------------
 // A normal run (from the every-minute job)
 // ---------------------------------------------------------------------
-async function normalRun(db: ReturnType<typeof createClient>): Promise<Response> {
+async function normalRun(db: Db): Promise<Response> {
   const counts = { texts_sent: 0, alerts_sent: 0, alerts_failed: 0, alerts_skipped: 0 };
 
   // 1. The switches.
@@ -272,17 +278,23 @@ async function normalRun(db: ReturnType<typeof createClient>): Promise<Response>
   }
 
   // 5. Send each list's text to every recipient. A failure for one
-  // person doesn't stop the others.
+  // person doesn't stop the others (it's in sms_log either way).
+  // A list's alerts count as failed only if NOBODY's text was accepted.
   const failedAlertErrors = new Map<number, string>();
   for (const t of texts) {
+    let accepted = 0;
     let lastError: string | null = null;
     for (const r of recipients) {
       const result = await sendAndLog(db, r, t.body, "alert");
-      if (result.ok) counts.texts_sent++;
-      else lastError = result.error ?? "unknown error";
+      if (result.ok) {
+        counts.texts_sent++;
+        accepted++;
+      } else {
+        lastError = result.error ?? "unknown error";
+      }
     }
-    if (lastError !== null) {
-      for (const id of t.alertIds) failedAlertErrors.set(id, lastError);
+    if (accepted === 0) {
+      for (const id of t.alertIds) failedAlertErrors.set(id, lastError ?? "unknown error");
     }
   }
 
@@ -291,10 +303,9 @@ async function normalRun(db: ReturnType<typeof createClient>): Promise<Response>
   await markSent(db, sentIds);
   counts.alerts_sent = sentIds.length;
 
-  // A failed alert: one more try counted. Back to the next run, or
-  // 'failed' after the third. (A next run texts everyone on that list
-  // again, including those who already got it: the tables don't record
-  // who got which alert.)
+  // A failed alert (nobody's text was accepted): one more try counted.
+  // Back to the next run, or 'failed' after the third. Someone whose
+  // text failed while another person's went through isn't texted again.
   for (const a of alerts) {
     const error = failedAlertErrors.get(a.id);
     if (error === undefined) continue;
@@ -369,7 +380,7 @@ function buildText(listName: string, names: string[]): string {
 // ---------------------------------------------------------------------
 
 // Everyone who gets texts: active, sms_alerts on, and a phone number.
-async function textRecipients(db: ReturnType<typeof createClient>): Promise<Recipient[]> {
+async function textRecipients(db: Db): Promise<Recipient[]> {
   const { data, error } = await db
     .from("notification_recipients")
     .select("id, phone")
@@ -381,7 +392,7 @@ async function textRecipients(db: ReturnType<typeof createClient>): Promise<Reci
   return (data ?? []) as Recipient[];
 }
 
-async function markSent(db: ReturnType<typeof createClient>, ids: number[]): Promise<void> {
+async function markSent(db: Db, ids: number[]): Promise<void> {
   if (ids.length === 0) return;
   const { error } = await db
     .from("alerts")
@@ -391,7 +402,7 @@ async function markSent(db: ReturnType<typeof createClient>, ids: number[]): Pro
 }
 
 async function markSkipped(
-  db: ReturnType<typeof createClient>,
+  db: Db,
   ids: number[],
   reason: string,
 ): Promise<void> {
@@ -407,7 +418,7 @@ async function markSkipped(
 // accepted, the error if not. A failed log write is reported in the
 // function's logs but doesn't undo the text.
 async function sendAndLog(
-  db: ReturnType<typeof createClient>,
+  db: Db,
   recipient: Recipient,
   body: string,
   kind: "alert" | "summary" | "test",
