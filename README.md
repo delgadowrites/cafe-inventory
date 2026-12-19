@@ -103,6 +103,40 @@ limit 50;
 
 For what changed in each one (e.g. "unit: quarts -> quart"), use **query 8** in `sql/daily-check.sql`.
 
+## Notifications
+
+Package 3: a text to the managers when an item runs Out, and an Out/Low email at 6:30 am and 2:30 pm. The database side is `sql/15-notifications.sql` and `sql/16-notification-jobs.sql` (see "Database permissions" below). Nothing is sent while the switches in `notification_settings` are off. Launch steps: issue #90.
+
+### Part 1: texts (`send-alerts`)
+
+`supabase/functions/send-alerts/index.ts` is a Supabase Edge Function. Every minute, the job `send-alerts-every-minute` (from `16`) calls it when an alert has been pending for over 60 seconds. It sends one text per list ("OUT (Front of house): Whole Milk, Napkins"), to every active recipient with `sms_alerts` on and a phone. It never sends more than `sms_hourly_cap` list texts in an hour: past that, each person gets one "many items were marked Out" text, at most once an hour. If texts are switched off, pending alerts are marked `skipped` and nothing is sent. Every text, sent or failed, is a row in `sms_log`.
+
+**Secrets** (Dashboard → Edge Functions → Secrets, or `supabase secrets set NAME=value`). Only the names go here, never the values:
+
+- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`: Twilio Console → Account info
+- `TWILIO_MESSAGING_SERVICE_SID`: the "Cafe Inventory Alerts" Messaging Service (starts with `MG`)
+- `CRON_SECRET`: any long random text, the same value as the Vault secret `cron_secret` (see the header of `sql/16-notification-jobs.sql`)
+
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided by Supabase; don't set them.
+
+**Deploy** (from the repo folder, with the Supabase CLI logged in: `supabase login`):
+
+```bash
+supabase functions deploy send-alerts --no-verify-jwt --project-ref <project-ref>
+```
+
+`--no-verify-jwt`: the job calls the function without a Supabase sign-in, so Supabase's own key check is turned off. The `x-cron-secret` header protects it instead: any call without the right secret gets 401.
+
+**Test text** (works even with texts switched off; texts every recipient with `sms_alerts` on, logged as `test` in `sms_log`, alerts untouched):
+
+```bash
+curl -i -X POST 'https://<project-ref>.supabase.co/functions/v1/send-alerts' -H 'Content-Type: application/json' -H 'x-cron-secret: <CRON_SECRET>' -d '{"mode":"test"}'
+```
+
+Add `"message":"..."` to send other words. The answer lists who it went to (recipient ids) and any Twilio error. A text Twilio accepted but couldn't deliver (e.g. before the campaign is approved) shows no error here; look in Twilio Console → Monitor → Messaging logs.
+
+Before the Twilio campaign is approved, Twilio may accept a text and fail delivery later (error 30034). sms_log then shows a Twilio id, not an error. Check delivery in the Twilio Console's message logs.
+
 ## Adding, removing or renaming items
 
 **Managers now do this in the app:** see [Managers](#managers) above. That's the normal way, and every change is logged.
@@ -168,9 +202,11 @@ Changes show up when the app is reloaded (Count) or the Dashboard is opened or r
 | `14-check.sql` | **Changes nothing.** Pretends to be a staff phone and a manager (two real anonymous accounts, one made a manager only for the test) and runs 9 tests of `14`'s rules and Move up, then undoes every test change. All good: a table that starts "All 9 tests PASS". |
 | `15-notifications.sql` | **Package 3.** The database side of notifications: `notification_recipients` (who gets texts and/or the email; the header has the one-line insert to add someone), `notification_settings` (one row: the texts and emails switches, **both off**, and `sms_hourly_cap`, 10 texts an hour), `alerts` (one pending row each time an item becomes Out; Out again adds nothing; archived items never), `sms_log` (every text tried) and `report_runs` (one row per 6:30 / 2:30 email, so none is sent twice). App users can't read or change any of the five. Staff see no change and nothing is sent. |
 | `15-notifications-undo.sql` | **Not run. Only to undo `15`. Recipients, alerts and logs are lost.** Drops the Out trigger, its function and the five tables. Run `16-notification-jobs-undo.sql` first if `16` ran. To stop sending without losing anything, switch both off in `notification_settings` instead. |
-| `15-check.sql` | **Changes nothing, sends nothing.** Tests the Out trigger on a throwaway item and one real counted item (Good → Out, Out again, Low → Out, archived item, a count of 0), the settings row and the permissions, then undoes every test change. All good: a table that starts "All 7 tests PASS". Test 6 (both switches off) is meant for before launch. |
+| `15-check.sql` | **Changes nothing, sends nothing.** Tests the Out trigger on a throwaway item and one real counted item (Good → Out, Out again, Low → Out, archived item, a count of 0), the settings row, app users' permissions (none) and the functions' role `service_role` (from `17`), then undoes every test change. All good: a table that starts "All 8 tests PASS". Test 6 (both switches off) is meant for before launch. |
 | `16-notification-jobs.sql` | **Package 3, after the send-alerts (#88) and daily-report (#89) functions are deployed** and the Vault secrets `project_url` and `cron_secret` exist (the header shows how). Turns on `pg_cron` and `pg_net` and adds two jobs: `send-alerts-every-minute` (calls send-alerts only when an alert has been pending over 60 seconds, so one walk's Outs make one text) and `daily-report-hourly` (at :30 each hour; the function sends only at 6:30 am and 2:30 pm New York). Both send the cron secret in `x-cron-secret`. |
 | `16-notification-jobs-undo.sql` | **Not run. Only to undo `16`.** Stops both jobs. The extensions and Vault secrets stay. |
+| `17-service-role-grants.sql` | **Package 3. Already ran on the live project.** Gives `service_role` (the key the send-alerts and daily-report functions use) the right to read, add, change and delete rows in the five tables from `15`, and to use their four id counters. Without it the functions stop with "permission denied". App users still get nothing. Safe to run again: it changes nothing the second time. |
+| `17-service-role-grants-undo.sql` | **Not run. Only to undo `17`.** Takes the same rights back from `service_role`; both functions then stop working. Not needed before `15-notifications-undo.sql` (dropping the tables drops their rights). |
 | `99-rollback-foh.sql` | **Not run. Only to undo the front-of-house launch**, before reverting the code: see "Undo the front-of-house launch" below. |
 | `99-rollback-quantities.sql` | **Not run. Only to undo the Package 5 launch:** first revert `main` to the commit before the Package 5 merge, then run this only if `10` already ran. Gives back the `update (status)` right and policy; keeps the new columns and the `counts` history. |
 
@@ -178,7 +214,7 @@ Changes show up when the app is reloaded (Count) or the Dashboard is opened or r
 
 **Package 2 run order (live project):** `11-managers.sql` → `12-archive.sql` → `13-change-log.sql` → `13-check.sql` (all PASS) → (after the last shift of a day) `10-lock-down-quantities.sql` → `14-manager-rules.sql` → `14-check.sql` (all PASS) → (merge `package-2` into `main` at launch). `11`, `12` and `13` change nothing staff can see. **Undo order:** `14` → `13` → `12` → `11` (each file's `-undo.sql`; `12-archive-undo.sql` only after `main` is reverted).
 
-**Package 3 run order (live project):** `15-notifications.sql` → `15-check.sql` (all PASS) → (deploy the functions from #88 and #89, set their secrets, create the Vault secrets) → `16-notification-jobs.sql`. Switches on only at launch (#90). **To stop sending:** `update public.notification_settings set sms_enabled = false, email_enabled = false;` **Undo order:** `16` → `15` (each file's `-undo.sql`).
+**Package 3 run order (live project):** `15-notifications.sql` → `17-service-role-grants.sql` → `15-check.sql` (all PASS) → (deploy the functions from #88 and #89, set their secrets, create the Vault secrets) → `16-notification-jobs.sql`. Switches on only at launch (#90). **To stop sending:** `update public.notification_settings set sms_enabled = false, email_enabled = false;` **Undo order:** `16` → `15` (each file's `-undo.sql`).
 
 Row Level Security is on. Staff phones can't add, change or delete items: after `08` and `10`, the one thing they can add is a row in `counts` (a count or tap), and they can never change or delete one. After `14`, managers (accounts in `managers`) can add items and change their seven details and `active`, but never delete an item or change `status`, `quantity` or `updated_at` directly. Nobody using the app can delete an item.
 
