@@ -74,8 +74,15 @@ delete from public.managers where name = 'Colin';
 ```
 They're signed out of the manager page the next time it loads (a staff list still works for them, like for anyone). Deleting their account in **Authentication** → **Users** also removes the row. Their changes stay in the log.
 
-### Passwords
-Managers can't change or reset their password in the app: there's no sign-up or "forgot password" link, and no emails go out. Carlos handles it in Supabase, **Authentication** → **Users**: open the user and set a new password if the dashboard offers it. Otherwise, delete the account and add it again with a new password (steps 1–3 above). Their older changes in the log then show the old account's id instead of their name.
+### Manager accounts
+Each manager starts with a **temporary password** and picks their own the first time they sign in. No email is needed.
+
+1. **New manager:** create the user in **Authentication** → **Users** (email + a temporary password, **Auto Confirm User** on), add their `managers` row (the line in "Adding a manager" above, also at the top of `sql/11-managers.sql`), then run **part 1** of `sql/set-temp-password.sql` with their email. Text them the temporary password separately from the link.
+2. **First sign-in:** the manager page shows only **Set your own password** (at least 10 characters) until they save one, even after a reload.
+3. **Forgotten password:** run **part 2** of `sql/set-temp-password.sql` (a new temporary password, 12+ characters). They pick their own again at the next sign-in.
+4. **Who still has a temporary one:** **part 3** (read-only).
+
+Managers can change their own password any time: **Change password**, at the bottom of the item list (they need their current one).
 
 ### The change log
 Every new item and every change a manager makes (add, edit, archive, restore) is saved in `item_changes`, with who and when. Staff counts and taps aren't in it (they're in `counts`). The page has no screen for it: read it in the **SQL Editor**. The newest 50 changes, with the item and manager names:

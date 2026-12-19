@@ -16,6 +16,9 @@
 //   form      add an item, or change one (#73, section 11); move it up
 //             or down, or archive it (#74, section 12).
 //   archived  every archived item, each with Restore (#74, section 13).
+//   password  "Set your own password" after signing in with a temporary
+//             password, and "Change password" from the list (#85,
+//             section 14).
 // =====================================================================
 
 // ---------------------------------------------------------------------
@@ -75,6 +78,20 @@ const TEXT = {
   restoring: "Restoring\u2026",            // "Restoring…"
   archivedTitle: "Archived items",
   noArchived: "No archived items.",
+  // Passwords (#85)
+  setPasswordTitle: "Set your own password",
+  setPasswordIntro: "You signed in with a temporary password. Pick your own to keep going. At least 10 characters.",
+  changePasswordTitle: "Change password",
+  changePasswordIntro: "At least 10 characters.",
+  tooShort: "Use at least 10 characters.",
+  noMatch: "The two passwords don't match.",
+  passwordSaved: "Password saved.",
+  passwordChanged: "Password changed.",
+  sameAsTemporary: "Pick a password that's different from the temporary one.",
+  sameAsCurrent: "Pick a password that's different from your current one.",
+  wrongCurrent: "That current password isn't right.",
+  signInFirst: "For security, sign out, sign in again, then change your password.",
+  passwordDidntSave: "That password didn't save. Try a different one, or text Carlos.",
 };
 
 // How each list is named on this page.
@@ -130,15 +147,17 @@ const archivedLink = document.getElementById("archived-link");
 const signOutButton = document.getElementById("sign-out-button");
 const formScreen = document.getElementById("form-screen");
 const archivedScreen = document.getElementById("archived-screen");
+const passwordScreen = document.getElementById("password-screen");
 
-// Shows one screen: "sign-in", "list", "form", "archived" or "busy"
-// ("Loading...").
+// Shows one screen: "sign-in", "list", "form", "archived", "password" or
+// "busy" ("Loading...").
 // The big title changes with it (the form sets its own: Add / Edit item).
 function showScreen(name, busyText = "Loading...") {
   signInScreen.hidden = name !== "sign-in";
   listScreen.hidden = name !== "list";
   formScreen.hidden = name !== "form";
   archivedScreen.hidden = name !== "archived";
+  passwordScreen.hidden = name !== "password";
   busyMessage.hidden = name !== "busy";
   busyMessage.textContent = busyText;
   if (name === "sign-in") titleEl.textContent = TEXT.signInTitle;
@@ -321,19 +340,23 @@ async function signOutQuietly() {
 // ---------------------------------------------------------------------
 // 6. Sign out
 // ---------------------------------------------------------------------
-signOutButton.addEventListener("click", async () => {
+// From the list's Sign out button, and the Sign out link on "Set your
+// own password" (#85).
+async function signOutAndShowSignIn() {
   showScreen("busy", TEXT.signingOut);
   await signOutQuietly();
   allItems = [];
   listEl.replaceChildren();
   emailInput.value = "";
   showSignIn();
-});
+}
+
+signOutButton.addEventListener("click", signOutAndShowSignIn);
 
 // If the sign-in ends some other way (it expired and couldn't be
 // renewed, or Sign out was tapped in another tab), go back to Sign in.
 db.auth.onAuthStateChange((event) => {
-  if (event === "SIGNED_OUT" && !signingOut && (!listScreen.hidden || !formScreen.hidden || !archivedScreen.hidden)) {
+  if (event === "SIGNED_OUT" && !signingOut && (!listScreen.hidden || !formScreen.hidden || !archivedScreen.hidden || !passwordScreen.hidden)) {
     showSignIn(TEXT.signInAgain);
   }
 });
@@ -352,18 +375,24 @@ let allItems = [];
 // starts on Front of house; everyone else on Kitchen.
 let currentArea = /[?&]area=foh\b/i.test(document.referrer) ? "foh" : "kitchen";
 
-// Shows the list screen and loads it: checks the account is still a
-// manager (unless sign-in just did), reads the manager's name and the
-// items. A failed load shows "Couldn't load the items." and Try again.
+// Loads the list and shows it: checks the account is still a manager
+// (unless sign-in just did) and still has a temporary password or not
+// (#85), reads the manager's name and the items. While it loads, only
+// "Loading..." shows, so nothing of the list can be used before those
+// checks. A failed load shows "Couldn't load the items." and Try again.
 //   alreadyChecked: sign-in just ran is_manager, skip it here.
+// Runs after every sign-in and on every page load with a saved sign-in
+// (section 10), so a temporary password can't be skipped by reloading.
 let listLoadNumber = 0;
+
+// The signed-in account's email, for Change password and the hidden
+// username field on the password screen (#85).
+let signedInEmail = "";
 
 async function openList({ alreadyChecked = false } = {}) {
   const thisLoad = ++listLoadNumber;
-  showScreen("list");
+  showScreen("busy");
   hideNotice();
-  selectTab(currentArea);
-  showMessage(listEl, "Loading...");
 
   try {
     const { data: sessionData } = await db.auth.getSession();
@@ -373,7 +402,8 @@ async function openList({ alreadyChecked = false } = {}) {
       return;
     }
 
-    const [isManager, managerRow, items] = await Promise.all([
+    const [freshUser, isManager, managerRow, items] = await Promise.all([
+      userFromServer(),
       alreadyChecked ? true : request(db.rpc("is_manager")),
       request(db.from("managers").select("name").eq("user_id", user.id).maybeSingle()),
       request(
@@ -393,8 +423,19 @@ async function openList({ alreadyChecked = false } = {}) {
       return;
     }
 
+    signedInEmail = freshUser.email ?? user.email;
+
+    // Still a temporary password (sql/set-temp-password.sql): only the
+    // "Set your own password" screen, until a new one saves (#85).
+    if (freshUser.user_metadata?.temp_password === true) {
+      openPasswordScreen("set");
+      return;
+    }
+
     signedInAs.textContent = `Signed in as ${managerRow?.name ?? user.email}`;
     allItems = items;
+    showScreen("list");
+    selectTab(currentArea);
     renderList();
   } catch (err) {
     console.error("Could not load the items:", err);
@@ -404,8 +445,24 @@ async function openList({ alreadyChecked = false } = {}) {
       showSignIn(TEXT.signInAgain);
       return;
     }
+    showScreen("list");
+    selectTab(currentArea);
     showLoadError();
   }
+}
+
+// The signed-in account, read fresh from the server (not the copy saved
+// in the browser), so a temporary password Carlos just set is seen at
+// once (#85).
+async function userFromServer() {
+  const { data, error } = await withTimeout(db.auth.getUser(), LOAD_TIMEOUT_MS);
+  if (error) throw error;
+  if (!data.user) {
+    const err = new Error("No signed-in user");
+    err.name = "AuthSessionMissingError";
+    throw err;
+  }
+  return data.user;
 }
 
 // "Couldn't load the items." and a Try again button, in place of the list.
@@ -1378,6 +1435,220 @@ document.getElementById("back-to-items-link").addEventListener("click", (event) 
   selectTab(currentArea);
   renderList();
   window.scrollTo(0, listScrollY);
+});
+
+// ---------------------------------------------------------------------
+// 14. Passwords: "Set your own password" and "Change password" (#85)
+// ---------------------------------------------------------------------
+// One form, two uses (passwordMode):
+//   "set"     After signing in with a temporary password (the account's
+//             user_metadata has temp_password: true, see
+//             sql/set-temp-password.sql). The only way past it is saving
+//             a new password, which also sets temp_password to false, or
+//             Sign out.
+//   "change"  From the list's Change password button. Checks the current
+//             password first (by signing in with it again), then saves
+//             the new one. Cancel goes back to the list.
+// Nothing is sent until both new-password fields are filled in the same
+// and are 10 characters or more. After a failed check or save, every
+// field keeps what was typed.
+
+const MIN_PASSWORD_LENGTH = 10;
+
+const passwordIntro = document.getElementById("password-intro");
+const passwordForm = document.getElementById("password-form");
+const passwordFieldset = document.getElementById("password-fieldset");
+const usernameInput = document.getElementById("password-username");
+const currentPasswordField = document.getElementById("current-password-field");
+const currentPasswordInput = document.getElementById("current-password");
+const newPasswordInput = document.getElementById("new-password");
+const confirmPasswordInput = document.getElementById("confirm-password");
+const showPasswordsButton = document.getElementById("show-passwords-button");
+const passwordMessage = document.getElementById("password-message");
+const savePasswordButton = document.getElementById("save-password-button");
+const cancelPasswordButton = document.getElementById("cancel-password-button");
+const passwordSignOut = document.getElementById("password-sign-out");
+
+let passwordMode = "set";
+let savingPassword = false;
+
+// Waits `ms` milliseconds (to leave "Password saved." on screen).
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function setPasswordMessage(text) {
+  passwordMessage.textContent = text;
+  passwordMessage.hidden = text === "";
+}
+
+// Show / Hide: all the password fields at once.
+function showPasswords(show) {
+  for (const input of [currentPasswordInput, newPasswordInput, confirmPasswordInput]) {
+    input.type = show ? "text" : "password";
+  }
+  showPasswordsButton.textContent = show ? "Hide" : "Show";
+}
+
+showPasswordsButton.addEventListener("click", () => {
+  showPasswords(newPasswordInput.type === "password");
+});
+
+// mode: "set" (forced, after a temporary password) or "change".
+function openPasswordScreen(mode) {
+  passwordMode = mode;
+  const forced = mode === "set";
+  if (!forced) listScrollY = window.scrollY;
+  hideNotice();
+
+  passwordIntro.textContent = forced ? TEXT.setPasswordIntro : TEXT.changePasswordIntro;
+  currentPasswordField.hidden = forced;   // no Current password when forced
+  cancelPasswordButton.hidden = forced;   // no way back to the list when forced
+  passwordSignOut.hidden = !forced;       // only Sign out instead
+
+  usernameInput.value = signedInEmail;
+  currentPasswordInput.value = "";
+  newPasswordInput.value = "";
+  confirmPasswordInput.value = "";
+  showPasswords(false);
+  setPasswordMessage("");
+  passwordFieldset.disabled = false;
+  savePasswordButton.textContent = "Save password";
+
+  showScreen("password");
+  titleEl.textContent = forced ? TEXT.setPasswordTitle : TEXT.changePasswordTitle;
+  window.scrollTo(0, 0);
+  (forced ? newPasswordInput : currentPasswordInput).focus();
+}
+
+// Back to the list as it was (Change password only).
+function closePasswordScreen() {
+  showScreen("list");
+  selectTab(currentArea);
+  renderList();
+  window.scrollTo(0, listScrollY);
+}
+
+document.getElementById("change-password-button").addEventListener("click", () => {
+  openPasswordScreen("change");
+});
+
+cancelPasswordButton.addEventListener("click", () => {
+  if (savingPassword) return;
+  closePasswordScreen();
+});
+
+document.getElementById("password-sign-out-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  if (savingPassword) return;
+  signOutAndShowSignIn();
+});
+
+// The plain-words message for a password that didn't save. Supabase's
+// error codes (error.code): "same_password" = the new password is the
+// one the account already has; "reauthentication_needed" = the project
+// wants a recent sign-in before a password change.
+function passwordErrorText(err) {
+  if (err?.code === "reauthentication_needed") return TEXT.signInFirst;
+  if (err?.code === "same_password") {
+    return passwordMode === "set" ? TEXT.sameAsTemporary : TEXT.sameAsCurrent;
+  }
+  if (isNetworkError(err)) return TEXT.noConnection;
+  return TEXT.passwordDidntSave;
+}
+
+passwordForm.addEventListener("submit", async (event) => {
+  event.preventDefault(); // the page handles it; no page reload
+  if (savingPassword) return;
+
+  const forced = passwordMode === "set";
+  const current = currentPasswordInput.value;
+  const newPassword = newPasswordInput.value;
+  setPasswordMessage("");
+
+  // The checks before sending anything. Fields keep what was typed.
+  if (!forced && current === "") {
+    setPasswordMessage(TEXT.wrongCurrent);
+    currentPasswordInput.focus();
+    return;
+  }
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    setPasswordMessage(TEXT.tooShort);
+    newPasswordInput.focus();
+    return;
+  }
+  if (newPassword !== confirmPasswordInput.value) {
+    setPasswordMessage(TEXT.noMatch);
+    confirmPasswordInput.focus();
+    return;
+  }
+
+  savingPassword = true;
+  passwordFieldset.disabled = true;
+  savePasswordButton.textContent = TEXT.saving;
+
+  try {
+    // Change password: first make sure the current password is right,
+    // by signing in with it again. A wrong one changes nothing (this
+    // page stays signed in as before).
+    if (!forced) {
+      const { error } = await withTimeout(
+        db.auth.signInWithPassword({ email: signedInEmail, password: current }),
+        LOAD_TIMEOUT_MS,
+      );
+      if (error) {
+        if (signInErrorText(error) === TEXT.wrongPassword) {
+          setPasswordMessage(TEXT.wrongCurrent);
+          return; // `finally` turns the form back on; focus goes below
+        }
+        throw error;
+      }
+    }
+
+    // Save the new password. Forced: also mark it as no longer
+    // temporary, in the same request.
+    const changes = forced
+      ? { password: newPassword, data: { temp_password: false } }
+      : { password: newPassword };
+    const { error } = await withTimeout(db.auth.updateUser(changes), LOAD_TIMEOUT_MS);
+    if (error) throw error;
+
+    // Saved. Now update the page: the message for about 2 seconds, then
+    // the list (forced: loaded fresh, as after a normal sign-in).
+    currentPasswordInput.value = "";
+    newPasswordInput.value = "";
+    confirmPasswordInput.value = "";
+    showPasswords(false);
+    setPasswordMessage(forced ? TEXT.passwordSaved : TEXT.passwordChanged);
+    await wait(2000);
+    if (passwordScreen.hidden) return; // signed out meanwhile
+    if (forced) {
+      await openList({ alreadyChecked: true });
+    } else {
+      closePasswordScreen();
+    }
+  } catch (err) {
+    console.error("Could not save the password:", err);
+    if (err?.code !== "reauthentication_needed" && isSignedOutError(err)) {
+      await signOutQuietly();
+      showSignIn(TEXT.signInAgain);
+      return;
+    }
+    setPasswordMessage(passwordErrorText(err));
+  } finally {
+    savingPassword = false;
+    passwordFieldset.disabled = false;
+    savePasswordButton.textContent = "Save password";
+    // After a failed save, back to the field to fix (turning the form
+    // off while saving lost the place): Current password after a wrong
+    // one, otherwise New password.
+    const failed = !passwordMessage.hidden &&
+      passwordMessage.textContent !== TEXT.passwordSaved &&
+      passwordMessage.textContent !== TEXT.passwordChanged;
+    if (failed && !passwordScreen.hidden) {
+      (passwordMessage.textContent === TEXT.wrongCurrent ? currentPasswordInput : newPasswordInput).focus();
+    }
+  }
 });
 
 // ---------------------------------------------------------------------
