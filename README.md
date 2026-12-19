@@ -103,6 +103,38 @@ limit 50;
 
 For what changed in each one (e.g. "unit: quarts -> quart"), use **query 8** in `sql/daily-check.sql`.
 
+## Notifications
+
+Package 3: a text to the managers when an item runs Out, and an Out/Low email at 6:30 am and 2:30 pm. The database side is `sql/15-notifications.sql` and `sql/16-notification-jobs.sql` (see "Database permissions" below). Nothing is sent while the switches in `notification_settings` are off. Launch steps: issue #90.
+
+### Part 1: texts (`send-alerts`)
+
+`supabase/functions/send-alerts/index.ts` is a Supabase Edge Function. Every minute, the job `send-alerts-every-minute` (from `16`) calls it when an alert has been pending for over 60 seconds. It sends one text per list ("OUT (Front of house): Whole Milk, Napkins"), to every active recipient with `sms_alerts` on and a phone. It never sends more than `sms_hourly_cap` list texts in an hour: past that, each person gets one "many items were marked Out" text, at most once an hour. If texts are switched off, pending alerts are marked `skipped` and nothing is sent. Every text, sent or failed, is a row in `sms_log`.
+
+**Secrets** (Dashboard → Edge Functions → Secrets, or `supabase secrets set NAME=value`). Only the names go here, never the values:
+
+- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`: Twilio Console → Account info
+- `TWILIO_MESSAGING_SERVICE_SID`: the "Cafe Inventory Alerts" Messaging Service (starts with `MG`)
+- `CRON_SECRET`: any long random text, the same value as the Vault secret `cron_secret` (see the header of `sql/16-notification-jobs.sql`)
+
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided by Supabase; don't set them.
+
+**Deploy** (from the repo folder, with the Supabase CLI logged in: `supabase login`):
+
+```bash
+supabase functions deploy send-alerts --no-verify-jwt --project-ref <project-ref>
+```
+
+`--no-verify-jwt`: the job calls the function without a Supabase sign-in, so Supabase's own key check is turned off. The `x-cron-secret` header protects it instead: any call without the right secret gets 401.
+
+**Test text** (works even with texts switched off; texts every recipient with `sms_alerts` on, logged as `test` in `sms_log`, alerts untouched):
+
+```bash
+curl -i -X POST 'https://<project-ref>.supabase.co/functions/v1/send-alerts' -H 'Content-Type: application/json' -H 'x-cron-secret: <CRON_SECRET>' -d '{"mode":"test"}'
+```
+
+Add `"message":"..."` to send other words. The answer lists who it went to (recipient ids) and any Twilio error. A text Twilio accepted but couldn't deliver (e.g. before the campaign is approved) shows no error here; look in Twilio Console → Monitor → Messaging logs.
+
 ## Adding, removing or renaming items
 
 **Managers now do this in the app:** see [Managers](#managers) above. That's the normal way, and every change is logged.
