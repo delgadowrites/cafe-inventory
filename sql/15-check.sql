@@ -1,12 +1,13 @@
 -- =====================================================================
 -- 15-check.sql  (issue #87, Package 3)
 -- Run in the Supabase SQL Editor for the LIVE "cafe-inventory" project,
--- AFTER 15-notifications.sql. CHANGES NOTHING. Sends nothing.
+-- AFTER 15-notifications.sql and 17-service-role-grants.sql.
+-- CHANGES NOTHING. Sends nothing.
 -- =====================================================================
 --
 -- What this does:
--- Runs 7 tests of the Out trigger, the settings row and the permissions
--- from 15, then undoes every change it made. The test item, the test
+-- Runs 8 tests of the Out trigger, the settings row and the permissions
+-- from 15 and 17, then undoes every change it made. The test item, the test
 -- count and every test alert are thrown away; the live lists never see
 -- them, and no text goes out (the jobs from 16 only ever see what was
 -- saved, and this saves nothing).
@@ -21,15 +22,19 @@
 -- Editor shows. The rollback inside the block does the same job.)
 --
 -- How to read the result (select the whole file, then Run):
---   * All good: a table of 8 lines. The first says "All 7 tests PASS",
+--   * All good: a table of 9 lines. The first says "All 8 tests PASS",
 --     then one line per test, each starting with PASS.
 --   * Something wrong: the editor shows an ERROR whose message starts
---     with "15-check: n of 7 tests FAIL", followed by every test's line
+--     with "15-check: n of 8 tests FAIL", followed by every test's line
 --     (PASS or FAIL, with what was expected and what came back). Nothing
 --     was changed either way.
 --   * An error that doesn't start like that (e.g. "relation
 --     public.alerts does not exist", "no counted item found"): the tests
 --     couldn't start. Check that 15 ran.
+--
+-- Test 8 (the functions' role, service_role, can use the five tables)
+-- FAILS until 17-service-role-grants.sql has run, and lists what's
+-- missing.
 --
 -- Test 6 ("both switches off") is meant for before launch. Once texts
 -- or emails are switched on, it FAILS on purpose and says which; the
@@ -44,8 +49,10 @@ declare
   report       text[] := '{}';
   ok           boolean;
 
-  test6_line   text;   -- tests 6 and 7 are read before anything
+  test6_line   text;   -- tests 6, 7 and 8 are read before anything
   test7_line   text;   -- changes, and added to the report in their place
+  test8_line   text;
+  missing_rights text;
 
   test_id      uuid;    -- the test item (tests 1-4, thrown away at the end)
   counted_id   uuid;    -- a real counted item (test 5)
@@ -95,6 +102,22 @@ begin
     '%s  7. App users can''t read or change the five tables | expected: none open | got: %s',
     case when open_tables is null then 'PASS' else 'FAIL' end,
     coalesce('open: ' || open_tables, 'none open'));
+
+  -- Test 8 -------------------------------------------------------------
+  -- service_role (the role the send-alerts and daily-report functions
+  -- use) can select, insert, update and delete on each of the five
+  -- tables (from 17). Each right is checked on its own, and every
+  -- missing table / right pair is listed.
+  select string_agg(t.name || ' ' || p.priv, ', ' order by t.name, p.priv)
+    into missing_rights
+  from (values ('notification_recipients'), ('notification_settings'),
+               ('alerts'), ('sms_log'), ('report_runs')) as t(name)
+  cross join (values ('select'), ('insert'), ('update'), ('delete')) as p(priv)
+  where not has_table_privilege('service_role', 'public.' || t.name, p.priv);
+  test8_line := format(
+    '%s  8. The functions'' role (service_role) can use the five tables | expected: nothing missing | got: %s',
+    case when missing_rights is null then 'PASS' else 'FAIL' end,
+    coalesce('missing: ' || missing_rights, 'nothing missing'));
 
   -- A real counted item on the lists for test 5 (the first one).
   -- The column names carry the table's short name (i.) so the order is
@@ -207,21 +230,21 @@ begin
       null;  -- expected: every test change is now rolled back
   end;
 
-  report := report || test6_line || test7_line;
+  report := report || test6_line || test7_line || test8_line;
 
   -- -------------------------------------------------------------------
   -- 3. Show the result
   -- -------------------------------------------------------------------
   select count(*) into fail_count from unnest(report) as line where line like 'FAIL%';
 
-  if fail_count > 0 or cardinality(report) <> 7 then
-    raise exception E'15-check: % of 7 tests FAIL (nothing was changed)\n%',
+  if fail_count > 0 or cardinality(report) <> 8 then
+    raise exception E'15-check: % of 8 tests FAIL (nothing was changed)\n%',
       fail_count, array_to_string(report, E'\n');
   end if;
 
   -- All passed: keep the lines for the table below (this session only).
   perform set_config('p3.check15_report',
-    array_to_string(array['All 7 tests PASS (nothing was changed)'] || report, E'\n'),
+    array_to_string(array['All 8 tests PASS (nothing was changed)'] || report, E'\n'),
     false);
 end;
 $$;
