@@ -29,7 +29,8 @@
 
   <main>
     <!-- Screen 1: Sign in. No sign-up and no "forgot password": Carlos
-         creates manager accounts and changes passwords himself. -->
+         creates manager accounts and resets forgotten passwords himself
+         (sql/set-temp-password.sql). -->
     <section id="sign-in-screen" hidden>
       <form id="sign-in-form" novalidate>
         <div class="field">
@@ -80,6 +81,7 @@
 
       <div class="manage-footer">
         <a id="archived-link" class="plain-link" href="#archived">Archived items</a>
+        <button type="button" id="change-password-button" class="secondary-button">Change password</button>
         <button type="button" id="sign-out-button" class="secondary-button">Sign out</button>
         <a class="plain-link back-to-inventory" href="index.html">Back to the inventory</a>
       </div>
@@ -215,6 +217,52 @@
       <div id="archived-list"></div>
       <div class="manage-footer">
         <a id="back-to-items-link" class="plain-link" href="#">Back to items</a>
+      </div>
+    </section>
+
+    <!-- Screen 5: passwords (issue #85). One form, two uses:
+           "Set your own password"  forced after signing in with a
+                                    temporary password: no Current
+                                    password, no Cancel, only Sign out.
+           "Change password"        from the list: all three fields,
+                                    Save password and Cancel.
+         manage.js (section 14) shows the parts each one needs. -->
+    <section id="password-screen" hidden>
+      <p id="password-intro"></p>
+      <form id="password-form" novalidate>
+        <fieldset id="password-fieldset" class="plain-fieldset">
+          <!-- The account's email, hidden, so phone password managers save
+               the new password for the right account. -->
+          <input id="password-username" type="email" autocomplete="username" hidden>
+
+          <div id="current-password-field" class="field">
+            <label for="current-password">Current password</label>
+            <input id="current-password" type="password" autocomplete="current-password">
+          </div>
+          <div class="field">
+            <label for="new-password">New password</label>
+            <input id="new-password" type="password" autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label for="confirm-password">Confirm new password</label>
+            <input id="confirm-password" type="password" autocomplete="new-password">
+          </div>
+
+          <!-- Shows or hides all the password fields at once. -->
+          <button type="button" id="show-passwords-button" class="secondary-button"
+                  aria-controls="current-password new-password confirm-password">Show</button>
+
+          <!-- What went wrong, or "Password saved." -->
+          <p id="password-message" class="manage-message" role="alert" hidden></p>
+
+          <div class="form-buttons">
+            <button type="submit" id="save-password-button" class="primary-button">Save password</button>
+            <button type="button" id="cancel-password-button" class="secondary-button">Cancel</button>
+          </div>
+        </fieldset>
+      </form>
+      <div id="password-sign-out" class="manage-footer">
+        <a id="password-sign-out-link" class="plain-link" href="#">Sign out</a>
       </div>
     </section>
 
