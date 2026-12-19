@@ -97,11 +97,15 @@ begin
     coalesce('open: ' || open_tables, 'none open'));
 
   -- A real counted item on the lists for test 5 (the first one).
-  select id, name, area, case when area = 'shared' then 'kitchen' else area end
+  -- The column names carry the table's short name (i.) so the order is
+  -- by the item's own area: the case below would otherwise also be
+  -- called "area", and the database wouldn't know which one to sort by.
+  select i.id, i.name, i.area,
+         case when i.area = 'shared' then 'kitchen' else i.area end as count_list
     into counted_id, counted_name, counted_area, saved_from
-  from public.items
-  where tracking = 'count' and active
-  order by area, sort_order, id
+  from public.items i
+  where i.tracking = 'count' and i.active
+  order by i.area, i.sort_order, i.id
   limit 1;
   if counted_id is null then
     raise exception 'no counted item found: test 5 needs one. Nothing was changed.';
