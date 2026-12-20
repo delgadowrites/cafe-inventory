@@ -137,6 +137,47 @@ Add `"message":"..."` to send other words. The answer lists who it went to (reci
 
 Before the Twilio campaign is approved, Twilio may accept a text and fail delivery later (error 30034). sms_log then shows a Twilio id, not an error. Check delivery in the Twilio Console's message logs.
 
+### Part 2: the Out/Low email (`daily-report`)
+
+`supabase/functions/daily-report/index.ts` is a Supabase Edge Function. At :30 every hour, the job `daily-report-hourly` (from `16`) calls it. It does something only at 6:30 am and 2:30 pm New York time (daylight saving included). Then, if emails are switched on (`email_enabled`), it emails the shopping list to every active recipient with `email_reports` on and an email address, one email each, through Resend.
+
+- **Subject:** "Inventory 6:30 am: 3 Out, 7 Low" (or 2:30 pm).
+- **Body:** Kitchen, Front of house and Shared, each with its Out items, then its Low items. One line per item, e.g. "Whole Milk · 1 gallon · updated 3 h ago". Counted items show their count, and "Not counted yet" if they were never counted. A list with nothing shows "Nothing Out or Low".
+- **Warning:** at the top, "No walk saved on the Kitchen list in the last 12 hours." for each list with no save in that time.
+- **Footer:** the Dashboard link (if `DASHBOARD_URL` is set) and "Sent by On The Fly Systems".
+- **Formats:** black-and-white HTML that reads well on a phone, plus a plain-text version.
+
+Each report time is one row in `report_runs` (e.g. `2026-12-20 06:30`). The row is written before anything is sent, so a second call in the same half hour sends nothing. The row also records how many people it went to (`sent_to`) and any errors. Query 9 of `sql/daily-check.sql` shows the last 10.
+
+**Secrets** (Dashboard → Edge Functions → Secrets, or `supabase secrets set NAME=value`). Only the names go here, never the values:
+
+- `RESEND_API_KEY`: Resend → API Keys (starts with `re_`)
+- `REPORT_FROM` (optional): the sender. Without it: `Montgomery Court Inventory <onboarding@resend.dev>`, Resend's test address, which only delivers to the email of the Resend account's owner.
+- `CRON_SECRET`: the same secret send-alerts uses (it is already set once for all functions)
+- `DASHBOARD_URL` (optional): the Dashboard link at the bottom of the email, the address that opens the staff app's Dashboard
+
+**Deploy** (as for send-alerts):
+
+```bash
+supabase functions deploy daily-report --no-verify-jwt --project-ref <project-ref>
+```
+
+**Test email.** This works at any time, even with emails switched off. It sends the current report to one address only, with "[TEST]" in the subject, and writes nothing to `report_runs`:
+
+```bash
+curl -i -X POST 'https://<project-ref>.supabase.co/functions/v1/daily-report' -H 'Content-Type: application/json' -H 'x-cron-secret: <CRON_SECRET>' -d '{"mode":"test","to":"<your email>"}'
+```
+
+The answer gives the subject, the Out and Low numbers, and any Resend error. Called without `"mode":"test"` outside 6:25–6:59 or 2:25–2:59, it answers `{"skipped":"not a report time"}`.
+
+**Later: send from Colin's own domain** instead of `onboarding@resend.dev`, so the email reaches anyone, not just the Resend account's owner:
+
+1. Resend → Domains → Add domain: enter Colin's domain (Resend suggests a subdomain such as `updates.<domain>`; either works).
+2. Resend shows DNS records (TXT for SPF and DKIM, an MX record, and an optional DMARC TXT). Add each one at GoDaddy: My Products → the domain → DNS → Add New Record, copying the type, name and value exactly.
+3. Back in Resend, click Verify, and wait until the domain shows Verified (minutes to a few hours).
+4. Set the secret `REPORT_FROM` to e.g. `Montgomery Court Inventory <inventory@<domain>>`, using an address on the verified domain. There is no need to redeploy: the next run uses it.
+5. Send a test email (above) to an address that isn't the Resend owner's.
+
 ## Adding, removing or renaming items
 
 **Managers now do this in the app:** see [Managers](#managers) above. That's the normal way, and every change is logged.
@@ -188,7 +229,7 @@ Changes show up when the app is reloaded (Count) or the Dashboard is opened or r
 | `08-quantities.sql` | **Package 5.** Adds `quantity`, `unit`, `low_at` (the Low line) and `tracking` (`count` or `tap`) to `items`, and a `counts` table: one row per count or tap, the history. Signed-in users can read `counts` and add rows, nothing else. Triggers check each new row, work out Out / Low / Good from a count (0 = Out, 1 up to `low_at` = Low, above = Good), and copy the result onto the item. `updated_at` now only refreshes when a status is saved, not when a unit or Low line is edited. Keeps the old `update (status)` right, so the old code keeps working. **Live project:** run before any Package 5 code goes live. |
 | `08-check.sql` | **Changes nothing.** Tests the rules from `08` on Eggs, Whole Milk and Salt, then undoes every test change. All good: a table that starts "All 9 tests PASS". Anything wrong: an error listing every test as PASS or FAIL. Run after `08` (and again any time). |
 | `09-starter-units-pars.sql` | **Package 5.** Starter `unit`, `low_at` and `tracking` for all 96 items, from the "Units and Starter Pars" Sheet (Dec 5): 53 counted, 43 tapped. Doesn't touch `status` or `updated_at`. All or nothing: if the count isn't exactly 96 or a name matches no item, it stops with an error listing the names and changes nothing. **Live project:** run after `08`, before the Package 5 code goes live. |
-| `daily-check.sql` | **Changes nothing; run any time.** Read-only queries for the morning check: a summary per list, what's Out or Low, new phones (anonymous sign-ins), a sanity check (empty = all good), activity per day, three tuning-week queries (usage of counted items, every rise, tapped items' history) for setting real Low lines, and the item changes of the last 7 days (query 8: who added, changed, moved, archived or restored what). Highlight one query at a time. The tuning queries start from a marked `TUNING START` line (7 days ago by default). |
+| `daily-check.sql` | **Changes nothing; run any time.** Read-only queries for the morning check: a summary per list, what's Out or Low, new phones (anonymous sign-ins), a sanity check (empty = all good), activity per day, three tuning-week queries (usage of counted items, every rise, tapped items' history) for setting real Low lines, the item changes of the last 7 days (query 8: who added, changed, moved, archived or restored what), and notifications (query 9: alerts and refused texts of the last 7 days, and the last 10 report emails). Highlight one query at a time. The tuning queries start from a marked `TUNING START` line (7 days ago by default). |
 | `10-lock-down-quantities.sql` | **Package 5, 1–2 days after launch**, once every phone has the new code: removes the old `update (status)` right and its policy, so every save goes through `counts`. In Package 2 it's also the staff limit: it must run before `14`, after the last shift of a day. |
 | `11-managers.sql` | **Package 2.** Creates the `managers` table (one row per manager account) and `is_manager()` (true when the signed-in user is in it). Managers can read the table; staff phones see no rows; nobody using the app can add or remove a manager. The header has the one-line insert Carlos runs to add a manager after creating their account in Authentication. Staff see no change. |
 | `11-managers-undo.sql` | **Not run. Only to undo `11`.** Drops the policy, `is_manager()` and the `managers` table. Run `14-manager-rules-undo.sql` first if `14` ran (it stops with a message otherwise). |
