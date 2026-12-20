@@ -1,5 +1,16 @@
+-- HOW TO RUN
+--   1. Highlight only one query (e.g. query 9, from its "select" line
+--      down to its ";") and click Run. Never the whole file: the
+--      editor would show only the last query's result.
+--   2. Expect: a table of results (query 4: no rows = all good;
+--      query 9: no rows = no alerts, text errors or emails yet).
+--   3. If Supabase warns about RLS: won't happen (every query only
+--      reads; nothing is created).
+--   4. Checks after commit; : none. There is no commit: nothing here
+--      changes anything.
 -- =====================================================================
--- daily-check.sql  (issue #57, Package 5; query 8: issue #75, Package 2)
+-- daily-check.sql  (issue #57, Package 5; query 8: issue #75, Package 2;
+--                   query 9: issue #89, Package 3)
 -- Safe to run any time: changes nothing.
 -- Read-only health check for the Cafe Inventory app, for the Supabase
 -- SQL Editor every weekday morning, and for setting real Low lines
@@ -24,6 +35,9 @@
 --   Query 7   Tuning week: tapped items' history       -> after the week
 --   Query 8   Item changes in the last 7 days (managers) -> weekly / when
 --                                                   something looks odd
+--   Query 9   Notifications: alerts and text errors in the last 7 days,
+--             and the last 10 report emails     -> every day after
+--                                                   Package 3 launch
 --
 -- Times are shown in New York time.
 --
@@ -450,6 +464,90 @@ left join public.managers as m on m.user_id = c.changed_by
 left join auth.users      as u on u.id = c.changed_by
 where c.changed_at >= now() - interval '7 days'
 order by c.changed_at desc, c.id desc;
+
+
+-- ---------------------------------------------------------------------
+-- Query 9: Notifications (Package 3)
+-- ---------------------------------------------------------------------
+-- HOW TO RUN: highlight only query 9 (from "select" down to its ";")
+-- and click Run. Read-only; needs sql/15 to have run.
+--
+-- Three kinds of rows in one table, in this order (the `part` column):
+--   1 alert        every alert of the last 7 days (sql/15 makes one
+--                  each time an item becomes Out), newest first.
+--                    what      the item's name at the time
+--                    list      kitchen / foh / shared
+--                    status    pending  waiting for send-alerts
+--                              sent     texted (or covered by the
+--                                       hourly "many items" text)
+--                              failed   3 tries, nobody's text accepted
+--                              skipped  texts switched off, or nobody
+--                                       to text (see error)
+--                    attempts  failed tries so far
+--   2 text error   every text of the last 7 days that Twilio refused
+--                  (sms_log rows with an error), newest first.
+--                    what      who it was for (recipient's name)
+--                    list      the kind of text: alert / summary / test
+--   3 email        the last 10 report emails (report_runs), newest
+--                  first, whatever their age.
+--                    what      the slot, e.g. "2026-12-20 06:30"
+--                    sent_to   how many people it went to
+-- What normal looks like after launch: alerts 'sent', no text errors,
+-- an email row for every 6:30 and 2:30 with sent_to = the number of
+-- email recipients and no error.
+-- Warning signs: alerts still 'pending' minutes after they were made
+-- (the every-minute job or send-alerts isn't running), 'failed' alerts,
+-- any text error, an email row with an error or sent_to 0, or a missing
+-- 6:30 / 2:30 (the hourly job didn't run, or emails are switched off).
+-- A text Twilio accepted but couldn't deliver (e.g. 30034) is NOT a
+-- text error here: check Twilio Console -> Monitor -> Messaging logs.
+-- Before Package 3's launch: no rows, or only test rows.
+select
+  part,
+  to_char(sort_time at time zone 'America/New_York', 'Dy Mon DD, HH12:MI AM')
+                                                                 as at_new_york,
+  what, list, status, attempts, sent_to, error
+from (
+  -- 1. Alerts, last 7 days.
+  select '1 alert'                                               as part,
+         a.created_at                                            as sort_time,
+         a.item_name                                             as what,
+         a.area                                                  as list,
+         a.status                                                as status,
+         a.attempts                                              as attempts,
+         null::integer                                           as sent_to,
+         a.last_error                                            as error
+  from public.alerts as a
+  where a.created_at >= now() - interval '7 days'
+
+  union all
+
+  -- 2. Texts that Twilio refused, last 7 days.
+  select '2 text error',
+         l.created_at,
+         coalesce(r.name, 'recipient ' || l.recipient_id, '(no recipient)'),
+         l.kind,
+         null,
+         null,
+         null,
+         l.error
+  from public.sms_log as l
+  left join public.notification_recipients as r on r.id = l.recipient_id
+  where l.error is not null
+    and l.created_at >= now() - interval '7 days'
+
+  union all
+
+  -- 3. The last 10 report emails (the limit needs its own select).
+  select '3 email', e.created_at, e.slot, null, null, null, e.sent_to, e.error
+  from (
+    select rr.created_at, rr.slot, rr.sent_to, rr.error
+    from public.report_runs as rr
+    order by rr.created_at desc
+    limit 10
+  ) as e
+) as notifications
+order by part, sort_time desc;
 
 
 -- ---------------------------------------------------------------------
