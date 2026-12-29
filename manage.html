@@ -79,6 +79,53 @@
            item. -->
       <div id="manage-list" role="tabpanel"></div>
 
+      <!-- Notifications (issue #94): text alerts and email reports, on or
+           off. manage.js (section 15) fills in the words and the state.
+           Until the switches have loaded, only the box at the top shows
+           ("Loading...", or what went wrong with Try again).
+           Turning off asks first, right under the button, like Archive.
+           Hidden while the item list itself couldn't load. -->
+      <section id="notifications" class="category manage-category notifications"
+               aria-labelledby="notifications-title" hidden>
+        <h2 id="notifications-title">Notifications</h2>
+        <div id="switches-status"></div>
+        <div id="switches" hidden>
+          <div class="switch-row" data-switch="sms">
+            <p id="sms-switch-state" class="field-title switch-state" aria-live="polite"></p>
+            <p class="field-help">Texts the managers when an item runs Out. Items that run Out while this is off are not texted later.</p>
+            <button type="button" class="secondary-button switch-button"
+                    aria-describedby="sms-switch-state"></button>
+            <div class="manage-message discard-box switch-box" role="alertdialog"
+                 aria-labelledby="sms-switch-question" hidden>
+              <p id="sms-switch-question" class="switch-question"></p>
+              <div class="form-buttons">
+                <button type="button" class="primary-button switch-confirm-button">Turn off</button>
+                <button type="button" class="secondary-button switch-keep-button">Keep on</button>
+              </div>
+            </div>
+            <p class="manage-message switch-message" role="alert" hidden></p>
+            <p class="field-help switch-changed" hidden></p>
+          </div>
+
+          <div class="switch-row" data-switch="email">
+            <p id="email-switch-state" class="field-title switch-state" aria-live="polite"></p>
+            <p class="field-help">Emails the Out and Low list at 6:30 am and 2:30 pm.</p>
+            <button type="button" class="secondary-button switch-button"
+                    aria-describedby="email-switch-state"></button>
+            <div class="manage-message discard-box switch-box" role="alertdialog"
+                 aria-labelledby="email-switch-question" hidden>
+              <p id="email-switch-question" class="switch-question"></p>
+              <div class="form-buttons">
+                <button type="button" class="primary-button switch-confirm-button">Turn off</button>
+                <button type="button" class="secondary-button switch-keep-button">Keep on</button>
+              </div>
+            </div>
+            <p class="manage-message switch-message" role="alert" hidden></p>
+            <p class="field-help switch-changed" hidden></p>
+          </div>
+        </div>
+      </section>
+
       <div class="manage-footer">
         <a id="archived-link" class="plain-link" href="#archived">Archived items</a>
         <button type="button" id="change-password-button" class="secondary-button">Change password</button>

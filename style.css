@@ -1063,3 +1063,19 @@ body:has(.refresh-notice:not([hidden])) {
   flex: none;
   padding: 0 12px;
 }
+
+/* ---------- Notifications (issue #94) ---------- */
+
+/* Text alerts and Email reports: the state in bold, what it does, the
+   button, and who last changed it, with a line between the two. The
+   black band above is the category band. */
+.notifications {
+  margin-top: 40px;
+}
+.switch-row {
+  padding: 16px 4px;
+  border-bottom: 2px solid var(--ink);
+}
+.switch-row .switch-button {
+  margin-top: 12px;
+}
