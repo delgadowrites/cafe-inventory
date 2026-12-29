@@ -3,6 +3,33 @@
 
 <head>
   <meta charset="UTF-8">
+  <!-- Home-screen app (issue #95): each list gets its own name and icon.
+       This runs before anything else on the page and adds the tags for the
+       list in the link. Same ?area rule as readArea() in script.js:
+       missing or empty = kitchen, capitals and spaces don't matter. An
+       unknown area gets none, so it can't be installed as an app. -->
+  <script>
+    (function () {
+      const apps = { kitchen: "Kitchen", foh: "FOH" }; // name under the icon
+      const area = (new URLSearchParams(location.search).get("area") ?? "")
+        .trim()
+        .toLowerCase() || "kitchen";
+      if (!Object.keys(apps).includes(area)) return;
+
+      function addTag(tag, attributes) {
+        document.head.append(Object.assign(document.createElement(tag), attributes));
+      }
+      addTag("link", { rel: "manifest", href: "manifest-" + area + ".webmanifest" });
+      // iPhones take the icon and its name from these two.
+      addTag("link", { rel: "apple-touch-icon", href: "icons/" + area + "-180.png" });
+      addTag("meta", { name: "apple-mobile-web-app-title", content: apps[area] });
+    })();
+  </script>
+  <!-- Open full screen, without the browser's bars, from the icon. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#000000">
   <!-- Makes the page fit phone screens instead of showing a zoomed-out desktop page -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- Always show the light design, even on phones set to dark mode -->
@@ -99,6 +126,20 @@
        and a failed save (airplane mode) shows "Didn't save, tap again". -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
   <script src="script.js"></script>
+
+  <!-- Turn on sw.js (issue #95), which keeps a copy of the app's files so
+       the app can open without a connection. Only this page does it, and
+       only after everything has loaded, so it never slows the list down.
+       If it fails, the app works as it did before. -->
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("sw.js", { scope: "./" }).catch((err) => {
+          console.error("Offline copy not set up:", err);
+        });
+      });
+    }
+  </script>
 </body>
 
 </html>

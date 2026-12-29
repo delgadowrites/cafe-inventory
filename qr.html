@@ -55,6 +55,21 @@
       margin: 16px 0 0;
     }
 
+    /* The home-screen tip under the address (issue #95). */
+    .tip {
+      font-size: 1.1rem;
+      margin: 12px 0 0;
+    }
+
+    .tip a {
+      color: #000;
+    }
+
+    .tip a:focus-visible {
+      outline: 4px solid #0050c8;
+      outline-offset: 2px;
+    }
+
     .print-button {
       min-height: 48px;
       margin-top: 24px;
@@ -93,6 +108,7 @@
     <h1>Scan to update inventory</h1>
     <div id="qr" role="img" aria-label="QR code that opens the Cafe Inventory app"></div>
     <p class="url" id="qr-url"></p>
+    <p class="tip">Tip: add it to your home screen. See <a href="docs/install.html">docs/install.html</a>.</p>
   </div>
 
   <button type="button" class="print-button" onclick="window.print()">Print</button>
