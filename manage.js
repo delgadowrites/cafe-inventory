@@ -12,7 +12,8 @@
 //   sign-in   email + password. Also where anyone who isn't a manager
 //             ends up (they're signed out at once).
 //   list      the active items of one list (Kitchen, Front of house or
-//             Shared), by category, in the staff app's order.
+//             Shared), by category, in the staff app's order. Under it,
+//             the Notifications switches (#94, section 15).
 //   form      add an item, or change one (#73, section 11); move it up
 //             or down, or archive it (#74, section 12).
 //   archived  every archived item, each with Restore (#74, section 13).
@@ -92,6 +93,8 @@ const TEXT = {
   wrongCurrent: "That current password isn't right.",
   signInFirst: "For security, sign out, sign in again, then change your password.",
   passwordDidntSave: "That password didn't save. Try a different one, or text Carlos.",
+  // Notifications (#94)
+  switchesFailed: "Couldn't load the notification switches.",
 };
 
 // How each list is named on this page.
@@ -393,6 +396,7 @@ async function openList({ alreadyChecked = false } = {}) {
   const thisLoad = ++listLoadNumber;
   showScreen("busy");
   hideNotice();
+  notificationsEl.hidden = true; // until the list has loaded (#94)
 
   try {
     const { data: sessionData } = await db.auth.getSession();
@@ -437,6 +441,7 @@ async function openList({ alreadyChecked = false } = {}) {
     showScreen("list");
     selectTab(currentArea);
     renderList();
+    loadSwitches(); // on its own: the list never waits for it (#94)
   } catch (err) {
     console.error("Could not load the items:", err);
     if (thisLoad !== listLoadNumber) return;
@@ -1650,6 +1655,218 @@ passwordForm.addEventListener("submit", async (event) => {
     }
   }
 });
+
+// ---------------------------------------------------------------------
+// 15. Notifications: text alerts and email reports, on or off (#94)
+// ---------------------------------------------------------------------
+// The two master switches of the notifications (sql/15). Managers can't
+// touch that table; they read and change the switches only through two
+// database functions (sql/19), which refuse anyone else:
+//   get_notification_switches()          both switches, when each was
+//                                        last changed, and by whom
+//   set_notification_switch(which, on)   changes one, returns the same
+// Turning off asks first; turning on saves at once. As everywhere, the
+// database is saved FIRST and the page shows what it sent back.
+
+const notificationsEl = document.getElementById("notifications");
+const switchesStatus = document.getElementById("switches-status");
+const switchesEl = document.getElementById("switches");
+
+// The words for each switch, and its columns in what the functions
+// return. The keys ("sms", "email") are the names sql/19 knows.
+const SWITCHES = {
+  sms: {
+    label: "Text alerts",
+    question: "Turn off text alerts? Nobody gets a text when an item runs Out until it's turned back on.",
+    on: "sms_enabled",
+    changedAt: "sms_updated_at",
+    changedBy: "sms_updated_by_name",
+  },
+  email: {
+    label: "Email reports",
+    question: "Turn off email reports? The 6:30 am and 2:30 pm emails stop until it's turned back on.",
+    on: "email_enabled",
+    changedAt: "email_updated_at",
+    changedBy: "email_updated_by_name",
+  },
+};
+
+// What the database last said (one row, see sql/19), or null.
+let switches = null;
+let savingSwitch = false; // one change at a time
+// Goes up with every load, so an answer that arrives after a newer load
+// (or after signing in again) is ignored.
+let switchesLoadNumber = 0;
+
+// One switch's part of the page, e.g. switchPart("sms", ".switch-button").
+function switchPart(which, selector) {
+  return switchesEl.querySelector(`[data-switch="${which}"] ${selector}`);
+}
+
+// "2026-12-27T20:04:00Z" -> "Sun Dec 27, 3:04 pm", always New York time,
+// whatever the phone is set to.
+function newYorkDate(isoTime) {
+  const parts = {};
+  for (const { type, value } of new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    weekday: "short", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true,
+  }).formatToParts(new Date(isoTime))) {
+    parts[type] = value;
+  }
+  return `${parts.weekday} ${parts.month} ${parts.day}, ` +
+    `${parts.hour}:${parts.minute} ${parts.dayPeriod.toLowerCase()}`;
+}
+
+// "Last changed by Colin, Sun Dec 27, 3:04 pm". Without the name when
+// there is none (changed in the SQL Editor, or by someone who isn't a
+// manager any more); "" when it was never changed.
+function lastChangedText(changedAt, name) {
+  if (!changedAt) return "";
+  return `Last changed ${name ? `by ${name}, ` : ""}${newYorkDate(changedAt)}`;
+}
+
+// Draws both rows from `switches`.
+function renderSwitches() {
+  for (const [which, words] of Object.entries(SWITCHES)) {
+    const isOn = switches[words.on];
+    switchPart(which, ".switch-state").textContent = `${words.label}: ${isOn ? "On" : "Off"}`;
+    const button = switchPart(which, ".switch-button");
+    button.textContent = isOn ? "Turn off" : "Turn on";
+    button.disabled = savingSwitch;
+    switchPart(which, ".switch-question").textContent = words.question;
+    const changed = switchPart(which, ".switch-changed");
+    changed.textContent = lastChangedText(switches[words.changedAt], switches[words.changedBy]);
+    changed.hidden = changed.textContent === "";
+  }
+}
+
+// Closes any open question and clears any message, on both rows.
+function clearSwitchNotes() {
+  for (const el of switchesEl.querySelectorAll(".switch-box, .switch-message")) el.hidden = true;
+}
+
+// Reads the switches and shows them. Runs every time the list loads. If
+// it fails, only this section says so (with Try again): the item list
+// keeps working.
+async function loadSwitches() {
+  const thisLoad = ++switchesLoadNumber;
+  switches = null;
+  savingSwitch = false;
+  switchesEl.hidden = true;
+  notificationsEl.hidden = false;
+  clearSwitchNotes();
+  showMessage(switchesStatus, "Loading...");
+
+  try {
+    const row = await request(db.rpc("get_notification_switches").single());
+    if (thisLoad !== switchesLoadNumber) return;
+    switches = row;
+    renderSwitches();
+    switchesStatus.replaceChildren();
+    switchesEl.hidden = false;
+  } catch (err) {
+    console.error("Could not load the notification switches:", err);
+    if (thisLoad !== switchesLoadNumber || signInOver()) return;
+    if (isSignedOutError(err)) {
+      await signOutQuietly();
+      showSignIn(TEXT.signInAgain);
+      return;
+    }
+    showSwitchesError(isRefusedError(err) ? TEXT.cantChange : TEXT.switchesFailed);
+  }
+}
+
+// True once this page is back on Sign in (or signing out): a late answer
+// then has nothing left to show.
+function signInOver() {
+  return signingOut || !signInScreen.hidden;
+}
+
+// The message and a Try again button, in place of the switches.
+function showSwitchesError(text) {
+  const box = document.createElement("div");
+  box.className = "load-error";
+  const p = document.createElement("p");
+  p.className = "message";
+  p.textContent = text;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "retry-button";
+  button.textContent = "Try again";
+  button.addEventListener("click", loadSwitches);
+  box.append(p, button);
+  switchesStatus.replaceChildren(box);
+}
+
+// Saves one switch, then shows what the database sent back. If it
+// didn't save, the switch stays as it was, with a message under it.
+async function saveSwitch(which, turnOn) {
+  if (savingSwitch) return;
+  const thisLoad = switchesLoadNumber;
+  const button = switchPart(which, ".switch-button");
+  savingSwitch = true;
+  clearSwitchNotes();
+  renderSwitches(); // both buttons off
+  button.textContent = TEXT.saving;
+
+  let failedText = "";
+  try {
+    const row = await request(
+      db.rpc("set_notification_switch", { p_switch: which, p_on: turnOn }).single(),
+    );
+    if (thisLoad !== switchesLoadNumber) return;
+    switches = row;
+  } catch (err) {
+    console.error("Could not save the notification switch:", err);
+    if (thisLoad !== switchesLoadNumber || signInOver()) return;
+    if (isSignedOutError(err)) {
+      await signOutQuietly();
+      showSignIn(TEXT.signInAgain);
+      return;
+    }
+    failedText = isRefusedError(err) ? TEXT.cantChange : TEXT.didntSave;
+  }
+
+  savingSwitch = false;
+  renderSwitches();
+  if (failedText) {
+    const message = switchPart(which, ".switch-message");
+    message.textContent = failedText;
+    message.hidden = false;
+  }
+  // Turning the button off while saving lost the place: go back to it,
+  // unless the manager has moved on to something else meanwhile.
+  if (!listScreen.hidden && document.activeElement === document.body) {
+    button.focus({ preventScroll: true });
+  }
+}
+
+for (const which of Object.keys(SWITCHES)) {
+  const button = switchPart(which, ".switch-button");
+  const box = switchPart(which, ".switch-box");
+  const confirmButton = switchPart(which, ".switch-confirm-button");
+
+  // On -> ask first, right under the button. Off -> turn on at once.
+  button.addEventListener("click", () => {
+    if (savingSwitch) return;
+    if (!switches[SWITCHES[which].on]) {
+      saveSwitch(which, true);
+      return;
+    }
+    clearSwitchNotes();
+    box.hidden = false;
+    box.scrollIntoView({ block: "nearest" });
+    confirmButton.focus();
+  });
+
+  confirmButton.addEventListener("click", () => saveSwitch(which, false));
+
+  switchPart(which, ".switch-keep-button").addEventListener("click", () => {
+    box.hidden = true;
+    button.focus();
+  });
+}
 
 // ---------------------------------------------------------------------
 // 10. Start

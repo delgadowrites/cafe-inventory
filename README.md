@@ -105,7 +105,7 @@ For what changed in each one (e.g. "unit: quarts -> quart"), use **query 8** in 
 
 ## Notifications
 
-Package 3: a text to the managers when an item runs Out, and an Out/Low email at 6:30 am and 2:30 pm. The database side is `sql/15-notifications.sql` and `sql/16-notification-jobs.sql` (see "Database permissions" below). Nothing is sent while the switches in `notification_settings` are off. Launch steps: issue #90.
+Package 3: a text to the managers when an item runs Out, and an Out/Low email at 6:30 am and 2:30 pm. The database side is `sql/15-notifications.sql` and `sql/16-notification-jobs.sql` (see "Database permissions" below). Nothing is sent while the switches in `notification_settings` are off. Managers can turn texts and emails on and off themselves, under **Notifications** on `manage.html` (needs `sql/19-notification-switches.sql`). Launch steps: issue #90.
 
 ### Part 1: texts (`send-alerts`)
 
@@ -250,6 +250,9 @@ Changes show up when the app is reloaded (Count) or the Dashboard is opened or r
 | `17-service-role-grants-undo.sql` | **Not run. Only to undo `17`.** Takes the same rights back from `service_role`; both functions then stop working. Not needed before `15-notifications-undo.sql` (dropping the tables drops their rights). |
 | `18-report-read-grants.sql` | **Package 3. Already ran on the live project.** Gives `service_role` the right to **read** `items` and `counts` (nothing else), which the daily-report function (#89) needs for the Out/Low list and the missed-walk warning. Without it the email stops with "permission denied for table items". App users' rights don't change. Safe to run again: it changes nothing the second time. |
 | `18-report-read-grants-undo.sql` | **Not run. Only to undo `18`.** Takes back `service_role`'s read on `items` and `counts`; daily-report then stops working (send-alerts doesn't read them). `15-notifications-undo.sql` doesn't remove these rights, so run this when undoing Package 3 fully. |
+| `19-notification-switches.sql` | **Package 2, after `11` and `15`, before its code goes live.** Lets managers turn texts and emails on and off from `manage.html`. Adds four columns to `notification_settings` (when each switch was last changed, and by which manager; an empty "by" = changed in the SQL Editor) and two functions, both for managers only: `get_notification_switches()` and `set_notification_switch('sms' / 'email', on)`. App users still can't read or change the table itself, and `sms_hourly_cap` can't be changed from the app. Flips nothing. |
+| `19-notification-switches-undo.sql` | **Not run. Only to undo `19`.** Drops both functions and the four columns; the switches stay as they are. Take the Notifications section off the page first, and run this before `15-notifications-undo.sql` or `11-managers-undo.sql`. |
+| `19-check.sql` | **Changes nothing, sends nothing.** Pretends to be a staff phone and a manager (as `14-check.sql` does) and runs 7 tests of `19`: who may use the functions, each switch on its own, the table still closed, the hourly limit unchanged. All good: a table that starts "All 7 tests PASS". |
 | `99-rollback-foh.sql` | **Not run. Only to undo the front-of-house launch**, before reverting the code: see "Undo the front-of-house launch" below. |
 | `99-rollback-quantities.sql` | **Not run. Only to undo the Package 5 launch:** first revert `main` to the commit before the Package 5 merge, then run this only if `10` already ran. Gives back the `update (status)` right and policy; keeps the new columns and the `counts` history. |
 
