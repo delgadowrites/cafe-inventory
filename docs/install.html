@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<!--
+  install.html - how to put a list on a phone's home screen (issue #95).
+  Read it on the phone, or print it (Cmd+P / Ctrl+P): it fits one page.
+-->
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>Add the inventory to your home screen</title>
+  <style>
+    * { box-sizing: border-box; }
+
+    /* Large, plain, black on white, like the app. */
+    body {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 16px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 20px;
+      line-height: 1.4;
+      color: #000;
+      background: #fff;
+    }
+
+    h1 { font-size: 1.6rem; line-height: 1.2; margin: 8px 0 12px; }
+    h2 { font-size: 1.25rem; margin: 24px 0 8px; }
+    p { margin: 8px 0; }
+    ol { margin: 8px 0; padding-left: 1.6em; }
+    li { margin: 6px 0; }
+
+    /* One box per list: its icon, its name and its link. */
+    .list {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin: 12px 0;
+      padding: 12px;
+      border: 3px solid #000;
+      border-radius: 6px;
+    }
+
+    .list img { flex: none; width: 64px; height: 64px; border-radius: 14px; }
+    .list h2 { margin: 0; }
+    .list div { min-width: 0; }
+
+    /* The link is at least 48px tall, so it's easy to tap. */
+    .list a {
+      display: flex;
+      align-items: center;
+      min-height: 48px;
+      color: #000;
+      overflow-wrap: anywhere;
+    }
+
+    .list a:focus-visible,
+    .print-button:focus-visible {
+      outline: 4px solid #0050c8;
+      outline-offset: 2px;
+    }
+
+    .note { padding: 8px 12px; border-left: 6px solid #000; }
+    .last { font-weight: bold; }
+
+    .print-button {
+      min-height: 48px;
+      margin-top: 16px;
+      padding: 0 24px;
+      font: inherit;
+      font-weight: bold;
+      color: #000;
+      background: #fff;
+      border: 3px solid #000;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    /* On paper: smaller text so it all fits one page, and no button. */
+    @media print {
+      body { max-width: none; padding: 0; font-size: 13pt; }
+      h2 { margin-top: 14px; }
+      .list a { min-height: 0; }
+      .print-button { display: none; }
+    }
+  </style>
+</head>
+
+<body>
+  <h1>Add the inventory to your home screen</h1>
+  <p>Open your list on your phone, then follow the steps for iPhone or Android.</p>
+
+  <section class="list">
+    <img src="../icons/kitchen-192.png" alt="">
+    <div>
+      <h2>Kitchen</h2>
+      <a href="https://delgadowrites.github.io/cafe-inventory/">https://delgadowrites.github.io/cafe-inventory/</a>
+    </div>
+  </section>
+
+  <section class="list">
+    <img src="../icons/foh-192.png" alt="">
+    <div>
+      <h2>Front of House (FOH)</h2>
+      <a href="https://delgadowrites.github.io/cafe-inventory/?area=foh">https://delgadowrites.github.io/cafe-inventory/?area=foh</a>
+    </div>
+  </section>
+
+  <h2>iPhone (Safari)</h2>
+  <ol>
+    <li>Tap <b>Share</b> (the square with an arrow pointing up). If you don't see it, tap <b>···</b> first.</li>
+    <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+    <li>If you see <b>Open as Web App</b>, leave it on. Tap <b>Add</b>.</li>
+  </ol>
+
+  <h2>Android (Chrome)</h2>
+  <ol>
+    <li>Tap the menu <b>⋮</b> at the top right.</li>
+    <li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li>
+    <li>Tap <b>Install</b>.</li>
+  </ol>
+  <p class="note"><b>Android: one list per phone.</b> Once one list is installed, Chrome treats the other as installed too. To switch, remove the icon, then add the other list.</p>
+
+  <p class="last">Open the list from the new icon from now on.</p>
+
+  <button type="button" class="print-button" onclick="window.print()">Print</button>
+</body>
+
+</html>

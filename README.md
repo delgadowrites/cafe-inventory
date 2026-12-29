@@ -6,6 +6,7 @@ A phone app for the cafe's stock lists: one for the kitchen, one for the barista
 - **Front-of-house list:** https://delgadowrites.github.io/cafe-inventory/?area=foh
 - **Manager page:** https://delgadowrites.github.io/cafe-inventory/manage.html (managers only, with email and password; see [Managers](#managers))
 - **Printable QR signs:** kitchen wall https://delgadowrites.github.io/cafe-inventory/qr.html, barista station https://delgadowrites.github.io/cafe-inventory/qr.html?area=foh
+- **Home-screen install guide:** https://delgadowrites.github.io/cafe-inventory/docs/install.html (see [Home-screen app](#home-screen-app))
 - **PRD:** [docs/PRD.md](docs/PRD.md)
 - **Launch checklist:** [docs/launch-checklist.md](docs/launch-checklist.md)
 
@@ -38,6 +39,18 @@ A phone app for the cafe's stock lists: one for the kitchen, one for the barista
 1. Open the list you're shopping for (kitchen or front of house) and tap **Dashboard**. Each list has its own Dashboard, with the Shared items in both. Out items are at the top, then Low. After the first time, your phone reopens straight on the Dashboard.
 2. Use it as the shopping list. Tap **Refresh** if staff are updating while you look. **Good** items are folded away; tap the Good heading to see them.
 3. After restocking, go to **Count** and tap **Good** on each restocked item.
+
+## Home-screen app
+
+Each list can be added to a phone's home screen, with its own icon and name (**Kitchen** or **FOH**). It opens full screen, straight on that list. The steps for staff are in [docs/install.html](docs/install.html), which also prints on one page.
+
+- **Two app descriptions**, `manifest-kitchen.webmanifest` and `manifest-foh.webmanifest`, with icons in `icons/`. A small script at the top of `index.html` picks the one for the link's `?area`. An unknown area gets none.
+- **`sw.js`**, a service worker, keeps a copy of the app's files on the phone. It always asks the website first, so an update shows on the next load with a connection. The copy is only used when the website can't be reached: the app then opens and shows its usual "couldn't load" message with **Try again**. Counts and sign-in never go through it. `manage.html` doesn't turn it on.
+- **Android: one list per phone.** Once one list is installed, Chrome treats the other as installed too, because both are at the same address (only `?area` differs), and offers to open it instead of installing. To switch lists, remove the icon and add the other list.
+- **On an iPhone, the icon has its own storage**, apart from Safari's. The first time it opens, it signs in as a new anonymous user (so `daily-check.sql` shows a new phone) and starts on Count, and managers sign in once more.
+- **If the app moves to a new address, staff remove the old icon and add it again.**
+
+**To test installing:** on a phone, open each list's live link and follow the guide. Check the icon, the name, that it opens full screen on the right list, and that a count saves. On a computer, Chrome's DevTools → **Application** shows the manifest and any warnings, and the service worker. Installing needs HTTPS or `localhost`. To check that an update arrived, look for the changed text or code after one reload; the saved copy's name (`cafe-inventory-v1`) only changes when `CACHE_NAME` in `sw.js` does.
 
 ## Managers
 
@@ -213,6 +226,9 @@ Changes show up when the app is reloaded (Count) or the Dashboard is opened or r
 | `manage.js` | Manager sign-in (email and password, its own saved session), the item list, add / edit, Move up / Move down, archive and restore (commented section by section) |
 | `style.css` | Phone-first, high-contrast styles; status colors are CSS variables at the top |
 | `qr.html` | Printable QR code signs: `qr.html` prints the kitchen sign, `qr.html?area=foh` the front-of-house sign |
+| `manifest-kitchen.webmanifest`, `manifest-foh.webmanifest`, `icons/` | Name, icon and start page of each list's home-screen app |
+| `sw.js` | The service worker: a copy of the app's files for when there's no connection (always tries the website first) |
+| `docs/install.html` | Printable guide: adding a list to an iPhone or Android home screen |
 | `sql/` | Database changes, run in order in the Supabase SQL Editor |
 
 ### Database permissions (`sql/`)
